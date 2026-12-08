@@ -173,7 +173,7 @@ const AZ = (() => {
     delete map[postKey(post)];
     localStorage.setItem("az-publisher-posts", JSON.stringify(map));
   }
-  const AZ_SERVER = "https://work-1-unjhedxxfziqhstr.prod-runtime.all-hands.dev";
+  const AZ_SERVER = "https://az-downloader-api.onrender.com";
   let apiBasePromise;
   function timeoutSignal(ms) {
     return typeof AbortSignal !== "undefined" && AbortSignal.timeout

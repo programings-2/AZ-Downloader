@@ -12,4 +12,4 @@ COPY . .
 
 ENV PORT=8080
 EXPOSE 8080
-CMD ["python3", "server/api.py", "8080"]
+CMD ["sh", "-c", "exec python3 server/api.py ${PORT:-8080}"]
