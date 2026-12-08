@@ -5,6 +5,7 @@
 /api/stream?t=<token>&n=  -> streams the media (direct proxy, else yt-dlp fetch)
 /api/img?t=<token>        -> thumbnails
 """
+import concurrent.futures
 import hashlib
 import http.server
 import json
@@ -12,6 +13,7 @@ import mimetypes
 import os
 import re
 import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -33,6 +35,28 @@ VIDEO_EXT = {"mp4", "webm", "mov", "mkv"}
 IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "gif"}
 AUDIO_EXT = {"m4a", "mp3", "ogg", "wav", "opus", "aac"}
 COOKIE_ATTRS = {"domain", "path", "secure", "expires", "httponly", "samesite", "max-age"}
+MEDIA_EXT = {
+    "mp4", "webm", "mkv", "mov", "m4v", "ts", "m3u8", "mpd",
+    "mp3", "m4a", "aac", "ogg", "oga", "flac", "wav", "opus",
+    "jpg", "jpeg", "png", "webp", "gif", "avif",
+}
+CTYPE_EXT = {
+    "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
+    "video/x-matroska": "mkv", "video/mp2t": "ts",
+    "application/vnd.apple.mpegurl": "m3u8", "application/x-mpegurl": "m3u8",
+    "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac",
+    "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav",
+    "audio/flac": "flac", "image/jpeg": "jpg", "image/png": "png",
+    "image/webp": "webp", "image/gif": "gif", "image/avif": "avif",
+}
+EMBED_HINT = (
+    "youtube.com/embed", "player.vimeo.com", "dailymotion.com/embed",
+    "streamable.com/e", "ok.ru/videoembed", "vk.com/video_ext",
+    "player.twitch.tv", "facebook.com/plugins/video", "rumble.com/embed",
+    "bitchute.com/embed", "sendvid.com/embed", "sibnet.ru", "vkvideo.ru",
+)
+EXTRACT_SLOTS = threading.Semaphore(2)
+SNIFF_MAX = 1_500_000
 COOKIES = os.path.join(ROOT, "server", "cookies.txt")
 
 
@@ -217,6 +241,28 @@ def item_from(info, name, page):
         "duration": int(info.get("duration") or 0),
         "options": pick_formats(info, name, page),
     }
+    if not item["options"] and info.get("url") and ext in (VIDEO_EXT | AUDIO_EXT):
+        entry = {
+            "url": info["url"],
+            "headers": format_headers(info, page),
+            "page": page,
+            "format_id": info.get("format_id"),
+            "format_selector": None,
+            "merge": False,
+            "protocol": info.get("protocol") or "",
+            "ext": ext,
+            "size": int(info.get("filesize") or info.get("filesize_approx") or 0),
+        }
+        item["options"] = [
+            {
+                "url": signed("/api/stream", entry, f"{name}.{ext}"),
+                "ext": ext,
+                "height": int(info.get("height") or 0),
+                "kind": "audio" if ext in AUDIO_EXT else "video",
+                "size": entry["size"],
+                "clean": None,
+            }
+        ]
     if not item["options"] and info.get("url") and ext in IMAGE_EXT:
         item["options"] = [
             {
@@ -235,29 +281,149 @@ def item_from(info, name, page):
     return item
 
 
-def resolve(raw):
-    now = time.time()
-    cached = RESOLVED.get(raw)
-    if cached and now - cached[0] < TTL:
-        return cached[1]
+
+class ResolveError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def classify_error(exc):
+    text = str(exc).lower()
+    if any(k in text for k in ("drm", "widevine", "playready", "fairplay")):
+        return "drm"
+    if any(
+        k in text
+        for k in ("not available in your country", "geo", "region", "blocked in your")
+    ):
+        return "geo"
+    if any(
+        k in text
+        for k in (
+            "login",
+            "sign in",
+            "private",
+            "authentication",
+            "cookies",
+            "members-only",
+            "subscriber",
+            "age",
+        )
+    ):
+        return "login"
+    if any(k in text for k in ("is live", "live event", "live stream", "livestream")):
+        return "live"
+    return "unsupported"
+
+
+def probe_direct(url):
+    ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower().lstrip(".")
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": UA, "Accept": "*/*", "Range": "bytes=0-2047"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            head = resp.read(2048)
+            total = 0
+            crange = resp.headers.get("Content-Range") or ""
+            if "/" in crange:
+                try:
+                    total = int(crange.rsplit("/", 1)[1])
+                except ValueError:
+                    total = 0
+            if not total:
+                try:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                except ValueError:
+                    total = 0
+    except Exception:
+        return None
+    if not ctype.startswith(("video/", "audio/", "image/")) and ext not in MEDIA_EXT:
+        return None
+    if head.lstrip()[:1] in (b"<", b"{"):
+        return None
+    kind_ext = CTYPE_EXT.get(ctype) or ext
+    if kind_ext in {"m3u8", "mpd"}:
+        return {"kind": "video", "ext": "mp4", "size": 0, "manifest": True}
+    if not kind_ext:
+        return None
+    kind = (
+        "image"
+        if kind_ext in IMAGE_EXT
+        else "audio" if kind_ext in AUDIO_EXT else "video"
+    )
+    return {"kind": kind, "ext": kind_ext, "size": total, "manifest": False}
+
+
+def direct_item(url, meta):
+    parsed = urllib.parse.urlparse(url)
+    stem = urllib.parse.unquote(os.path.basename(parsed.path)) or "media"
+    stem = os.path.splitext(stem)[0][:60] or "media"
+    ext = meta["ext"]
+    entry = {
+        "url": url,
+        "headers": {"Referer": f"{parsed.scheme}://{parsed.netloc}/"},
+        "ext": ext,
+        "protocol": "m3u8" if meta.get("manifest") else "https",
+        "merge": bool(meta.get("manifest")),
+        "size": meta.get("size") or 0,
+    }
+    return {
+        "title": stem,
+        "source": parsed.hostname or "direct",
+        "art": None,
+        "duration": 0,
+        "options": [
+            {
+                "url": signed("/api/stream", entry, f"az-media.{ext}"),
+                "ext": ext,
+                "height": 0,
+                "kind": meta["kind"],
+                "size": entry["size"],
+                "clean": None,
+            }
+        ],
+    }
+
+
+def extract(raw, generic=False):
     opts = {
         "quiet": True,
         "no_warnings": True,
         "skip_download": True,
         "noplaylist": False,
-        "socket_timeout": 20,
-        "retries": 2,
+        "socket_timeout": 15,
+        "retries": 1,
         "nocheckcertificate": True,
+        "cachedir": False,
     }
+    if generic:
+        opts["force_generic_extractor"] = True
     opts.update(base_opts())
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(raw, download=False)
+    with EXTRACT_SLOTS:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return ydl.extract_info(raw, download=False)
+
+
+def extract_guarded(raw, generic):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(extract, raw, generic).result(timeout=75)
+
+
+def items_from_info(info, raw):
     items = []
+    if not info:
+        return items
     if info.get("entries"):
         for index, entry in enumerate(info["entries"]):
             if not entry or entry.get("_type") == "url":
                 continue
-            item = item_from(entry, f"az-{index + 1}", raw)
+            try:
+                item = item_from(entry, f"az-{index + 1}", raw)
+            except Exception:
+                continue
             if item["options"]:
                 items.append(item)
             if len(items) >= 12:
@@ -266,8 +432,124 @@ def resolve(raw):
         item = item_from(info, "az-media", raw)
         if item["options"]:
             items.append(item)
+    return items
+
+
+def fetch_page(url):
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": UA,
+            "Accept": "text/html,application/xhtml+xml,*/*",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if "html" not in ctype and "xml" not in ctype:
+            return ""
+        body = resp.read(SNIFF_MAX)
+    match = re.search(r"charset=([\w-]+)", ctype)
+    return body.decode(match.group(1) if match else "utf-8", "ignore")
+
+
+META_A = re.compile(
+    r"""<meta[^>]+(?:property|name)\s*=\s*["'](og:video(?::url|:secure_url)?|twitter:player:stream|og:image|twitter:image|og:title)["'][^>]*?content\s*=\s*["']([^"']+)""",
+    re.I,
+)
+META_B = re.compile(
+    r"""<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]*?(?:property|name)\s*=\s*["'](og:video(?::url|:secure_url)?|twitter:player:stream|og:image|twitter:image|og:title)["']""",
+    re.I,
+)
+
+
+def sniff_page(url, depth=0):
+    try:
+        html = fetch_page(url)
+    except Exception:
+        return []
+    if not html:
+        return []
+    media, images, embeds, title = [], [], [], ""
+    for pattern in (META_A, META_B):
+        for match in pattern.finditer(html):
+            first, second = match.group(1), match.group(2)
+            if first.lower().startswith(("og:", "twitter:")):
+                key, value = first.lower(), second
+            else:
+                key, value = second.lower(), first
+            if key == "og:title":
+                title = title or value
+            elif key.startswith(("og:image", "twitter:image")):
+                images.append(value)
+            else:
+                media.append(value)
+    for pattern in (
+        r"""<(?:video|source)[^>]+src\s*=\s*["']([^"']+)["']""",
+        r"""<(?:video|source)[^>]+data-src\s*=\s*["']([^"']+)["']""",
+        r"""["'](?:contentUrl|contentURL|videoUrl|video_url)["']\s*:\s*["']([^"']+)["']""",
+    ):
+        media.extend(re.findall(pattern, html, re.I))
+    embeds.extend(re.findall(r"""<iframe[^>]+src\s*=\s*["']([^"']+)["']""", html, re.I))
+    seen = set()
+    items = []
+    for candidate in media:
+        link = urllib.parse.urljoin(url, candidate.strip().replace("\\/", "/"))
+        if not link.startswith(("http://", "https://")) or link in seen:
+            continue
+        seen.add(link)
+        meta = probe_direct(link)
+        if not meta or meta["kind"] == "image":
+            continue
+        item = direct_item(link, meta)
+        if title:
+            item["title"] = title[:160]
+        if images:
+            art = urllib.parse.urljoin(url, images[0])
+            item["art"] = signed(
+                "/api/img", {"url": art, "headers": {"Referer": url}}, "thumb.jpg"
+            )
+        items.append(item)
+        if len(items) >= 3:
+            break
+    if not items and depth == 0:
+        for candidate in embeds[:3]:
+            link = urllib.parse.urljoin(url, candidate)
+            if not link.startswith(("http://", "https://")):
+                continue
+            if not any(hint in link for hint in EMBED_HINT):
+                continue
+            try:
+                found = items_from_info(extract_guarded(link, False), link)
+            except Exception:
+                found = []
+            if found:
+                items.extend(found)
+                break
+    return items
+
+
+def resolve(raw):
+    now = time.time()
+    cached = RESOLVED.get(raw)
+    if cached and now - cached[0] < TTL:
+        return cached[1]
+    items, code = [], "unsupported"
+    meta = probe_direct(raw)
+    if meta:
+        items = [direct_item(raw, meta)]
     if not items:
-        raise ValueError("unsupported")
+        for generic in (False, True):
+            try:
+                items = items_from_info(extract_guarded(raw, generic), raw)
+            except Exception as exc:
+                code = classify_error(exc)
+            if items:
+                break
+    if not items:
+        items = sniff_page(raw)
+    if not items:
+        raise ResolveError(code)
     RESOLVED[raw] = (now, items)
     return items
 
@@ -284,6 +566,44 @@ def prune():
             pass
 
 
+def ffmpeg_remux(entry, path):
+    headers = entry.get("headers") or {}
+    extra = "".join(
+        f"{k}: {v}\r\n"
+        for k, v in headers.items()
+        if k.lower() in {"referer", "cookie", "origin"}
+    )
+    base = ["ffmpeg", "-y", "-loglevel", "error", "-nostdin"]
+    if extra:
+        base += ["-headers", extra]
+    base += [
+        "-user_agent",
+        UA,
+        "-i",
+        entry["url"],
+        "-t",
+        "900",
+        "-map",
+        "0:v:0?",
+        "-map",
+        "0:a:0?",
+        "-c",
+        "copy",
+        "-movflags",
+        "+faststart",
+    ]
+    for tail in (["-bsf:a", "aac_adtstoasc"], []):
+        try:
+            subprocess.run(
+                base + tail + [path], check=True, timeout=900, capture_output=True
+            )
+        except Exception:
+            continue
+        if os.path.exists(path) and os.path.getsize(path) > 0:
+            return True
+    return False
+
+
 def local_file(entry):
     key = hashlib.sha256(
         (entry["url"] + str(entry.get("format_id", ""))).encode()
@@ -294,6 +614,9 @@ def local_file(entry):
         if os.path.exists(path) and os.path.getsize(path) > 0:
             return path
         prune()
+        if entry.get("manifest") or "m3u8" in (entry.get("protocol") or ""):
+            if ffmpeg_remux(entry, path):
+                return path
         opts = {
             "quiet": True,
             "no_warnings": True,
@@ -379,18 +702,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "ytdlp": yt_dlp.version.__version__})
         if parsed.path == "/api/resolve":
             raw = (query.get("url") or [""])[0].strip()
-            if not re.match(r"^https://", raw):
+            if not re.match(r"^https?://", raw):
                 return self.send_json(400, {"error": "invalid"})
             try:
                 return self.send_json(200, {"items": resolve(raw)})
+            except ResolveError as exc:
+                return self.send_json(422, {"error": exc.code})
             except yt_dlp.utils.DownloadError as exc:
-                text = str(exc).lower()
-                code = (
-                    "private"
-                    if ("login" in text or "private" in text or "sign in" in text)
-                    else "unsupported"
-                )
-                return self.send_json(422, {"error": code})
+                return self.send_json(422, {"error": classify_error(exc)})
             except Exception:
                 return self.send_json(422, {"error": "unsupported"})
         if parsed.path in ("/api/stream", "/api/img"):

@@ -222,14 +222,41 @@ const errors = {
     "لم يُعثر على المنشور ضمن أحدث ألف منشور في الحساب المرتبط.",
     "Post not found in the latest 1,000 posts of the connected account.",
   ],
-  invalid: ["أدخل رابط HTTPS صالحًا.", "Enter a valid HTTPS URL."],
+  invalid: [
+    "أدخل رابطًا صالحًا يبدأ بـ http أو https.",
+    "Enter a valid link starting with http or https.",
+  ],
   unsupported: [
-    "لم يقدّم المصدر ملفًا متاحًا للتنزيل. جرّب رابط الملف الأصلي أو منشورًا مدعومًا.",
-    "No downloadable file was offered. Try an original file URL or a supported post.",
+    "لم يُعثر على فيديو قابل للتنزيل في هذه الصفحة. جرّب رابط الملف الأصلي أو رابط HLS.",
+    "No downloadable video was found on this page. Try the original file or an HLS link.",
   ],
   private: [
     "الوصول مقيّد أو عطّل الناشر التنزيل.",
     "Access is restricted or the publisher disabled downloads.",
+  ],
+  login: [
+    "هذا المحتوى يتطلب تسجيل الدخول أو حسابًا مدفوعًا، ولا يمكن جلبه دون كوكيز.",
+    "This content requires a login or paid account and cannot be fetched without cookies.",
+  ],
+  drm: [
+    "الفيديو محمي بـDRM (Widevine/PlayReady) ولا يمكن تنزيله قانونيًا.",
+    "The video is DRM-protected (Widevine/PlayReady) and cannot be downloaded.",
+  ],
+  geo: [
+    "الفيديو محجوب جغرافيًا من موقع الخادم.",
+    "The video is geo-blocked from the server's location.",
+  ],
+  live: [
+    "هذا بث مباشر. انتظر انتهاءه أو نزّل التسجيل بعد نشره.",
+    "This is a live stream. Wait until it ends or download the recording afterwards.",
+  ],
+  timeout: [
+    "استغرق الاستخراج وقتًا طويلًا. أعد المحاولة أو جرّب رابطًا آخر.",
+    "Extraction took too long. Retry or try another link.",
+  ],
+  empty: [
+    "الصفحة لا تحتوي وسائط قابلة للتنزيل.",
+    "The page contains no downloadable media.",
   ],
   network: [
     "تعذّر الاتصال بالمصدر. تحقق من الشبكة وأعد المحاولة.",
@@ -322,8 +349,8 @@ function home() {
   return (
     '<div class="hero"><img src="media/az.webp" alt="AZ"><h1 dir="ltr">AZ Downloader</h1><p class="sub">' +
     t(
-      "احفظ الفيديو والصور والصوت من المصادر المدعومة.",
-      "Save videos, photos and audio from supported sources.",
+      "أي رابط فيديو من أي موقع: صفحات، روابط مباشرة، أو بث HLS.",
+      "Any video link from any site: pages, direct files, or HLS streams.",
     ) +
     "</p></div>" +
     field(

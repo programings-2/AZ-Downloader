@@ -175,6 +175,7 @@ const AZ = (() => {
   }
   const AZ_SERVER = "https://az-downloader-api.onrender.com";
   let apiBasePromise;
+  let lastVerdict = "";
   function timeoutSignal(ms) {
     return typeof AbortSignal !== "undefined" && AbortSignal.timeout
       ? AbortSignal.timeout(ms)
@@ -208,13 +209,25 @@ const AZ = (() => {
   }
   async function remote(input) {
     let base;
+    let verdict = "";
     try {
       base = await serverBase();
       const res = await fetch(
         base + "/api/resolve?url=" + encodeURIComponent(input),
         { signal: timeoutSignal(90000) },
       );
-      if (!res.ok) return null;
+      if (!res.ok) {
+        let code = "";
+        try {
+          code = (await res.json()).error || "";
+        } catch (_) {}
+        lastVerdict = code || lastVerdict;
+        if (code && code !== "unsupported") {
+          verdict = code;
+          return null;
+        }
+        return null;
+      }
       const doc = await res.json();
       if (!Array.isArray(doc.items) || !doc.items.length) return null;
       return doc.items
@@ -237,9 +250,15 @@ const AZ = (() => {
         .filter((item) => item.options.length);
     } catch (_) {
       return null;
+    } finally {
+      if (verdict) {
+        const code = verdict;
+        verdict = "";
+        throw Error(code);
+      }
     }
   }
-  async function resolve(input, expectedPost) {
+  async function resolveInner(input, expectedPost) {
     input = input.trim();
     if (input.startsWith("az:sample/")) return [sample(input.slice(10))];
     const u = https(input),
@@ -348,6 +367,19 @@ const AZ = (() => {
       items = [await direct(u.href, name, u.hostname)];
     }
     return items.map((x) => ({ ...x, input }));
+  }
+  async function resolve(input, expectedPost) {
+    lastVerdict = "";
+    try {
+      return await resolveInner(input, expectedPost);
+    } catch (e) {
+      const soft =
+        !e.message ||
+        e.message === "network" ||
+        /failed to fetch|networkerror|load failed/i.test(e.message);
+      if (lastVerdict && soft) throw Error(lastVerdict);
+      throw e;
+    }
   }
   let db;
   function open() {
