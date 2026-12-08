@@ -1,0 +1,46 @@
+# Flutter / Dart
+build/
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.pub-cache/
+.pub/
+coverage/
+
+# Android
+android/.gradle/
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/key.properties
+*.jks
+*.keystore
+
+# iOS
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+
+# Web / desktop artifacts
+web/.dart_tool/
+
+# Python backend
+server/__pycache__/
+__pycache__/
+*.pyc
+server/cookies.txt
+
+# Large local assets that are not source
+download/
+design/
+*.apk
+*.aab
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,33 @@
+name: az_downloader_pro
+description: Arabic-first AZ media download manager for Android and iOS.
+publish_to: none
+version: 0.4.0+4
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  material_ui: ^1.1.0
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  http: ^1.2.0
+  webview_flutter: ^4.10.0
+  background_downloader: ^9.2.0
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^9.2.4
+  share_plus: ^10.1.4
+  video_player: ^2.9.2
+flutter:
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/ui/fonts/Cairo.ttf
+  uses-material-design: true
+  assets:
+    - assets/ui/
+    - assets/ui/media/
+    - assets/ui/fonts/
+dev_dependencies:
+  path_provider_platform_interface: ^2.1.2
+  flutter_test:
+    sdk: flutter

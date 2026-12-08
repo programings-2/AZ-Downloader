@@ -1,0 +1,346 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:background_downloader/background_downloader.dart'
+    hide Transfers;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import 'browser.dart';
+import 'instagram.dart';
+import 'player.dart';
+import 'transfers.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const AzApp());
+}
+
+final appearance = ValueNotifier<(bool, bool)>((false, true));
+
+class AzApp extends StatelessWidget {
+  const AzApp({super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<(bool, bool)>(
+        valueListenable: appearance,
+        builder: (_, settings, __) => MaterialApp(
+          title: 'AZ Downloader PRO',
+          debugShowCheckedModeBanner: false,
+          locale: Locale(settings.$2 ? 'ar' : 'en'),
+          supportedLocales: const [Locale('ar'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: ThemeData(
+            fontFamily: settings.$2 ? 'Cairo' : null,
+            colorScheme:
+                ColorScheme.fromSeed(seedColor: const Color(0xff009fad)),
+            useMaterial3: true,
+          ),
+          darkTheme: ThemeData(
+            fontFamily: settings.$2 ? 'Cairo' : null,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xff00e5d4),
+              brightness: Brightness.dark,
+            ),
+            scaffoldBackgroundColor: const Color(0xff061525),
+          ),
+          themeMode: settings.$1 ? ThemeMode.light : ThemeMode.dark,
+          home: const Dashboard(),
+        ),
+      );
+}
+
+class Dashboard extends StatefulWidget {
+  const Dashboard({super.key});
+  @override
+  State<Dashboard> createState() => _DashboardState();
+}
+
+class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
+  final transfers = Transfers();
+  static const channel = MethodChannel('az/incoming');
+  late final WebViewController ui;
+  StreamSubscription<TaskUpdate>? updates;
+  final events = <String, List<dynamic>>{};
+  bool ready = false;
+  late final Future<void> started;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    ui = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0xff061525))
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (r) {
+            final u = Uri.tryParse(r.url);
+            return u != null &&
+                    u.scheme == 'file' &&
+                    u.path.endsWith('/assets/ui/index.html')
+                ? NavigationDecision.navigate
+                : NavigationDecision.prevent;
+          },
+        ),
+      )
+      ..addJavaScriptChannel(
+        'AZHost',
+        onMessageReceived: (m) => dispatch(m.message),
+      );
+    updates = transfers.downloader.updates.listen((event) {
+      if (event is TaskStatusUpdate) {
+        final reason =
+            event.exception is TaskFileSystemException ? 'storage' : 'network';
+        emit(event.task.taskId, [event.status.name, -1, 0, 0, reason]);
+      }
+      if (event is TaskProgressUpdate && event.progress >= 0) {
+        emit(event.task.taskId, [
+          'running',
+          event.progress,
+          event.expectedFileSize,
+          event.networkSpeed > 0 ? event.networkSpeed * 1000000 : 0,
+        ]);
+      }
+    });
+    started = start();
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'incoming' && ready) await incoming();
+    });
+    ui.loadFlutterAsset('assets/ui/index.html');
+  }
+
+  Future<void> start() async {
+    await transfers.downloader.start();
+  }
+
+  Future<void> js(String name, List<dynamic> args) => ui.runJavaScript(
+        'window.$name && window.$name(${args.map(jsonEncode).join(',')})',
+      );
+  Future<void> emit(String id, List<dynamic> args) async {
+    if (!ready) {
+      events[id] = args;
+      return;
+    }
+    await js('azProgress', [id, ...args]);
+  }
+
+  Future<String?> take() async {
+    try {
+      return await channel.invokeMethod<String>('take');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<void> incoming() async {
+    final u = await take();
+    if (u != null) await js('azShared', [u]);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && ready) incoming();
+  }
+
+  Future<void> configureInstagram() async {
+    final ar = appearance.value.$2;
+    String draft = '';
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Instagram'),
+        content: TextField(
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          onChanged: (s) => draft = s,
+          decoration: InputDecoration(
+            labelText: ar
+                ? 'رمز وصول الحساب الاحترافي'
+                : 'Professional account access token',
+            helperText: 'instagram_business_basic',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: Text(ar ? 'إلغاء' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(c, ''),
+            child: Text(ar ? 'فصل الحساب' : 'Disconnect'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (draft.trim().isNotEmpty) Navigator.pop(c, draft);
+            },
+            child: Text(ar ? 'حفظ' : 'Save'),
+          ),
+        ],
+      ),
+    );
+    if (selected != null) await InstagramAccount().save(selected);
+  }
+
+  Future<void> dispatch(String message) async {
+    final m = jsonDecode(message) as Json;
+    final id = m['id'];
+    final a = m['args'] as Json;
+    try {
+      dynamic result;
+      switch (m['op']) {
+        case 'ready':
+          ready = true;
+          for (final entry in events.entries.toList()) {
+            await emit(entry.key, entry.value);
+          }
+          events.clear();
+          result = await take();
+          break;
+        case 'appearance':
+          appearance.value = (a['light'] == true, a['lang'] == 'ar');
+          break;
+        case 'igAccount':
+          await configureInstagram();
+          break;
+        case 'instagram':
+          result = await InstagramAccount().originals(a['url']);
+          break;
+        case 'paste':
+          result = (await Clipboard.getData('text/plain'))?.text ?? '';
+          break;
+        case 'request':
+          result = await transfers.request(a);
+          break;
+        case 'restore':
+          await started;
+          result = await transfers.restore();
+          break;
+        case 'cleanTemp':
+          result = await transfers.clean();
+          break;
+        case 'pause':
+        case 'resume':
+          final rec = await transfers.downloader.database.recordForId(a['id']);
+          final task = rec?.task;
+          result = task is DownloadTask &&
+              (m['op'] == 'pause'
+                  ? await transfers.downloader.pause(task)
+                  : await transfers.downloader.resume(task));
+          break;
+        case 'download':
+          await started;
+          result = await transfers.enqueue(
+            a,
+            (id, size) => emit(id, ['complete', 1, size, 0]),
+          );
+          break;
+        case 'browse':
+          result = await Navigator.of(context).push<String>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  SourceBrowser(webUri(a['url']).toString(), a['lang'] == 'ar'),
+            ),
+          );
+          break;
+        case 'play':
+          final f = await transfers.file(a);
+          if (!await f.exists()) throw StateError('storage');
+          final images = <File>[];
+          if (a['kind'] == 'image') {
+            await for (final file in f.parent.list()) {
+              if (file is File &&
+                  [
+                    'jpg',
+                    'png',
+                    'gif',
+                    'webp',
+                  ].contains(file.path.split('.').last)) images.add(file);
+            }
+          }
+          if (mounted)
+            await Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => LocalPlayer(
+                  f,
+                  a['kind'],
+                  a['name'],
+                  appearance.value.$2,
+                  images: images,
+                ),
+              ),
+            );
+          break;
+        case 'share':
+          final f = await transfers.file(a);
+          final safe = (a['name'] as String).replaceAll(
+            RegExp(r'[^\w\u0600-\u06ff .-]'),
+            '_',
+          );
+          await Share.shareXFiles(
+            [XFile(f.path)],
+            fileNameOverrides: ['$safe.${a['ext']}'],
+            sharePositionOrigin: const Rect.fromLTWH(16, 16, 2, 2),
+          );
+          break;
+        case 'shareApp':
+          await Share.share(
+            'AZ Downloader PRO',
+            sharePositionOrigin: const Rect.fromLTWH(16, 16, 2, 2),
+          );
+          break;
+        case 'delete':
+          final f = await transfers.file(a);
+          if (await f.exists()) await f.delete();
+          break;
+        case 'licenses':
+          showLicensePage(
+            context: context,
+            applicationName: 'AZ Downloader PRO',
+            applicationVersion: '0.1.0',
+          );
+          break;
+        default:
+          throw StateError('unsupported');
+      }
+      await js('azReply', [id, true, result]);
+    } catch (e) {
+      final code = e is StateError
+          ? e.message
+          : e is FormatException
+              ? 'invalid'
+              : e is FileSystemException
+                  ? 'storage'
+                  : 'network';
+      await js('azReply', [id, false, code]);
+    }
+  }
+
+  @override
+  void dispose() {
+    updates?.cancel();
+    transfers.client.close(force: true);
+    WidgetsBinding.instance.removeObserver(this);
+    channel.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (!didPop) {
+            final handled = await ui.runJavaScriptReturningResult(
+              'window.azBack ? window.azBack() : false',
+            );
+            if (handled.toString() == 'false' && Platform.isAndroid)
+              await SystemNavigator.pop();
+          }
+        },
+        child: Scaffold(
+          body: SafeArea(child: WebViewWidget(controller: ui)),
+        ),
+      );
+}

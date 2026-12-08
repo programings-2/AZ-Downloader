@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "downloadAllowed": true,
+  "title": "شاطئ استوائي",
+  "post": "https://www.instagram.com/reel/REPLACE_WITH_YOUR_POST/",
+  "variants": [
+    {"file": "coast-720.mp4", "height": 720, "watermarkFree": true},
+    {"file": "coast-360.mp4", "height": 360, "watermarkFree": true}
+  ]
+}

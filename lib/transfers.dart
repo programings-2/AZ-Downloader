@@ -1,0 +1,166 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:background_downloader/background_downloader.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+
+typedef Json = Map<String, dynamic>;
+Uri webUri(String raw) {
+  final uri = Uri.parse(raw);
+  if (uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    throw const FormatException('invalid');
+  }
+  return uri;
+}
+
+class Transfers {
+  FileDownloader get downloader => FileDownloader();
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  static const extensions = {
+    'mp4',
+    'webm',
+    'mov',
+    'jpg',
+    'png',
+    'webp',
+    'gif',
+    'mp3',
+    'm4a',
+    'ogg',
+    'wav',
+  };
+  static const fixtures = {
+    'media/coast-360.mp4',
+    'media/coast-720.mp4',
+    'media/falls.webp',
+    'media/tone.m4a',
+  };
+  Future<File> file(Json a) async {
+    if (!RegExp(r'^[a-zA-Z0-9-]{8,80}$').hasMatch(a['id'] as String) ||
+        !extensions.contains(a['ext'])) {
+      throw const FormatException('invalid');
+    }
+    final root = await getApplicationDocumentsDirectory();
+    final dir = await Directory('${root.path}/AZ').create(recursive: true);
+    return File('${dir.path}/${a['id']}.${a['ext']}');
+  }
+
+  Future<dynamic> request(Json a) async {
+    final method = a['method'];
+    if (method != 'HEAD' && method != 'GET')
+      throw const FormatException('invalid');
+    var uri = webUri(a['url']);
+    for (var hop = 0; hop < 6; hop++) {
+      final req = await client.openUrl(method, uri);
+      req.followRedirects = false;
+      final r = await req.close().timeout(const Duration(seconds: 20));
+      if (r.isRedirect && r.headers.value('location') != null) {
+        uri = webUri(uri.resolve(r.headers.value('location')!).toString());
+        await r.drain<void>();
+        continue;
+      }
+      if (r.statusCode < 200 || r.statusCode >= 300) {
+        final status = r.statusCode;
+        await r.listen((_) {}).cancel();
+        throw StateError([401, 403].contains(status) ? 'private' : 'network');
+      }
+      if (method == 'HEAD') {
+        await r.drain<void>();
+        return {
+          'type': r.headers.contentType?.mimeType,
+          'size': r.contentLength < 0 ? 0 : r.contentLength,
+        };
+      }
+      final bytes = <int>[];
+      await for (final chunk in r.timeout(const Duration(seconds: 20))) {
+        if (bytes.length + chunk.length > 2097152)
+          throw StateError('unsupported');
+        bytes.addAll(chunk);
+      }
+      return jsonDecode(utf8.decode(bytes));
+    }
+    throw StateError('network');
+  }
+
+  Future<bool> enqueue(
+    Json a,
+    Future<void> Function(String, int) localDone,
+  ) async {
+    final dst = await file(a);
+    if (await dst.exists()) {
+      await localDone(a['id'], await dst.length());
+      return true;
+    }
+    final url = a['url'] as String;
+    if (fixtures.contains(url)) {
+      final data = await rootBundle.load('assets/ui/$url');
+      final tmp = File('${dst.path}.part');
+      await tmp.writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+        flush: true,
+      );
+      await tmp.rename(dst.path);
+      await localDone(a['id'], data.lengthInBytes);
+      return true;
+    }
+    webUri(url);
+    final task = DownloadTask(
+      taskId: a['id'],
+      url: url,
+      filename: dst.uri.pathSegments.last,
+      directory: 'AZ',
+      baseDirectory: BaseDirectory.applicationDocuments,
+      updates: Updates.statusAndProgress,
+      retries: (a['retries'] as int).clamp(0, 3).toInt(),
+      requiresWiFi: a['wifi'] == true,
+      allowPause: true,
+    );
+    if (!await downloader.enqueue(task)) throw StateError('network');
+    return true;
+  }
+
+  Future<int> clean() async {
+    final dir = Directory(
+      '${(await getApplicationDocumentsDirectory()).path}/AZ',
+    );
+    var count = 0;
+    if (await dir.exists()) {
+      await for (final f in dir.list()) {
+        if (f is File &&
+            f.path.endsWith('.part') &&
+            DateTime.now().difference(await f.lastModified()).inHours >= 24) {
+          await f.delete();
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  Future<Json> restore() async {
+    final result = <String, dynamic>{};
+    for (final record in await downloader.database.allRecords()) {
+      result[record.task.taskId] = {
+        'status': record.status.name,
+        'progress': record.progress,
+      };
+    }
+    final dir = Directory(
+      '${(await getApplicationDocumentsDirectory()).path}/AZ',
+    );
+    if (await dir.exists()) {
+      await for (final entry in dir.list()) {
+        if (entry is! File || entry.path.endsWith('.part')) continue;
+        final id = entry.uri.pathSegments.last.split('.').first;
+        result[id] = {
+          'status': 'complete',
+          'progress': 1,
+          'size': await entry.length(),
+        };
+      }
+    }
+    return result;
+  }
+}
