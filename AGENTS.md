@@ -46,3 +46,21 @@ Arabic-first media download manager. The Flutter app is a shell around the web U
 - Bulk actions: `clearDone` (deletes files then records) and `retryFailed` (re-queues).
 - Styles for this screen live at the end of `assets/ui/style.css` (`.stats`, `.jcard`,
   `.jthumb`, `.pill`, `.grouphead`).
+
+## Universal link support (0.6.0)
+
+`resolve()` runs a cascade, so no single extractor failure kills the request:
+
+1. `probe_direct()` — Range request + content-type sniff; serves the file as-is (mp4/webm/mkv/mp3/images, `.m3u8` marked as manifest).
+2. `extract()` — yt-dlp default extractors.
+3. `extract(generic=True)` — `force_generic_extractor` for pages yt-dlp has no extractor for.
+4. `sniff_page()` — og:video, twitter:player:stream, JSON-LD contentUrl, `<video>/<source>`, then known iframe embeds (`EMBED_HINT`).
+
+HLS/DASH manifests go through `ffmpeg_remux()` (`-c copy`, `-t 900`, `+faststart`) before the yt-dlp fallback.
+Errors are classified by `classify_error()` into `login`, `drm`, `geo`, `live`, `unsupported`; the UI maps each to an Arabic message in `errors` (app.js).
+
+`EXTRACT_SLOTS` caps concurrent yt-dlp runs at 2 — the Render free tier has 512 MB RAM.
+The UI propagates the server verdict: `remote()` in core.js stores `lastVerdict` and `resolve()` re-throws it when local fallbacks fail with a soft network error.
+
+Deployed backend: https://az-downloader-api.onrender.com (Render blueprint `render.yaml`, service `az-downloader-api`).
+GitHub repo is SHA-256, so GitHub Actions checkout fails there — workflows are disabled; Render builds on push instead.
