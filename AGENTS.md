@@ -72,3 +72,11 @@ the id starts with `download`/`wm_`, or `preference <= -2` (yt-dlp's own signal 
 `pick_formats()` selects from the clean pool first, marks every option with `clean: true|false`,
 and adds a watermarked H.264 alternative only when the clean pick is HEVC. The UI preselects the first clean
 option (`cleanIndex`), tags each quality, and warns on the confirm sheet when no clean variant exists.
+
+## APK signing (0.6.3+)
+
+`android/key.properties` (gitignored) points at `android/az-release.jks` (alias `az`, 4096-bit RSA, valid to 2054).
+`app/build.gradle.kts` loads it and enables v2+v3 signing; it falls back to the debug key only when the file is absent.
+Backup copy lives in `/workspace/keys/`. Losing the keystore forces uninstall/reinstall for the next update,
+because Android refuses same-package APKs signed with a different key.
+APKs before 0.6.3 were debug-signed, so installing 0.6.3 over them requires uninstalling first.
