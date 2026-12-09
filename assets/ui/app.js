@@ -493,6 +493,11 @@ function mediaPage() {
     tag(item.source) +
     tag(kindName(o.kind)) +
     (item.duration ? tag(item.duration + " s") : "") +
+    (o.clean === true
+      ? tag(t("بلا علامة مائية", "No watermark"))
+      : o.clean === false
+        ? tag(t("بعلامة مائية", "Watermarked"))
+        : "") +
     "</div>";
   if (page === 7)
     return (
