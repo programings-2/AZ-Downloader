@@ -100,6 +100,10 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
   URL from prefs (`take()`) and calls `window.azShared(url)`.
 - WhatsApp statuses: `Transfers.statuses()` scans `Android/media/com.whatsapp{,.w4b}/WhatsApp/Media/.Statuses`
   and `Transfers.saveStatus()` publishes a copy through the same MediaStore path as downloads.
+- yt-dlp only enables the `deno` JS runtime by default; without a runtime its `n`/`s` challenge solver
+  silently drops formats ("Signature solving failed"). The Dockerfile installs deno and `requirements.txt`
+  asks for `yt-dlp[default]` (the `yt_dlp_ejs` solver scripts); `base_opts()` passes `js_runtimes`.
+  Dropping either halves the available formats, so keep all three pieces.
 - YouTube: YouTube blocks datacenter IPs (Render included) for every player client, so `YT_COOKIES`
   (cookie jar text) or `YT_PROXY` must be set on the host; `server/cookies.txt` is the file fallback.
   `YOUTUBE_CLIENTS` is tried in order by one `yt-dlp` call, so a blocked IP still yields `{"error": "youtube"}`.

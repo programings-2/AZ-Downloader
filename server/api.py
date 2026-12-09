@@ -76,6 +76,10 @@ YOUTUBE_CLIENTS = [
 ]
 
 
+# yt-dlp only enables deno by default; node works too when present.
+JS_RUNTIMES = {"deno": {}, "node": {}}
+
+
 def cookie_file():
     raw = os.environ.get("YT_COOKIES", "").strip()
     if raw:
@@ -91,6 +95,7 @@ def base_opts():
     opts = {
         "extractor_args": {"youtube": {"player_client": list(YOUTUBE_CLIENTS)}},
         "extractor_retries": 2,
+        "js_runtimes": dict(JS_RUNTIMES),
     }
     cookies = cookie_file()
     if cookies:

@@ -1,8 +1,14 @@
 FROM python:3.12-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl unzip \
     && rm -rf /var/lib/apt/lists/*
+
+# yt-dlp needs a JavaScript runtime to solve YouTube's signature challenges.
+RUN curl -fsSL -o /tmp/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip \
+    && unzip -q -o /tmp/deno.zip -d /usr/local/bin \
+    && rm -f /tmp/deno.zip \
+    && deno --version
 
 WORKDIR /app
 COPY server/requirements.txt ./server/requirements.txt
