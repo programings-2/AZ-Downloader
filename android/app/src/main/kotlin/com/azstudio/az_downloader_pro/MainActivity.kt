@@ -1,7 +1,10 @@
 package com.azstudio.az_downloader_pro
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -65,6 +68,12 @@ class MainActivity : FlutterActivity() {
                 }
                 "saveStatus" -> saveStatus(call, result)
                 "allFiles" -> result.success(openAllFiles())
+                "copy" -> {
+                    val text = call.argument<String>("text").orEmpty()
+                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("AZ Downloader", text))
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -74,6 +83,9 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         startStatusWatch()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), REQUEST_NOTIFY)
     }
 
     override fun onDestroy() {
@@ -105,11 +117,20 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun deliver(path: String, name: String, mime: String, kind: String, result: MethodChannel.Result) {
-        try {
-            result.success(publish(path, name, mime, kind))
-        } catch (e: Exception) {
-            result.error("storage", e.message ?: "could not publish", null)
-        }
+        Thread {
+            var saved: String? = null
+            var message = "could not publish"
+            try {
+                saved = publish(path, name, mime, kind)
+            } catch (e: Exception) {
+                message = e.message ?: message
+            }
+            val out = saved
+            val error = message
+            runOnUiThread {
+                if (out != null) result.success(out) else result.error("storage", error, null)
+            }
+        }.start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -237,6 +258,18 @@ class MainActivity : FlutterActivity() {
         return out.values.toList()
     }
 
+    private fun statusDirsUnder(dir: File, depth: Int): List<File> {
+        if (depth > 2) return emptyList()
+        val out = ArrayList<File>()
+        for (child in dir.listFiles().orEmpty()) {
+            if (!child.isDirectory) continue
+            if (child.name.equals(".Statuses", true) || child.name.equals("Statuses", true))
+                out.add(child)
+            else out.addAll(statusDirsUnder(child, depth + 1))
+        }
+        return out
+    }
+
     private fun statusCandidates(): List<StatusSource> {
         val seen = LinkedHashMap<String, StatusSource>()
         fun add(app: String, dir: File) {
@@ -245,8 +278,8 @@ class MainActivity : FlutterActivity() {
         for (root in storageRoots()) {
             File(root, "Android/media").listFiles()?.forEach { pkg ->
                 pkg.listFiles()?.forEach { app ->
-                    val dir = File(app, "Media/.Statuses")
-                    if (dir.isDirectory) add(if (isBusiness(pkg.name)) "business" else "whatsapp", dir)
+                    for (dir in statusDirsUnder(app, 0))
+                        add(if (isBusiness(pkg.name)) "business" else "whatsapp", dir)
                 }
             }
             add("whatsapp", File(root, "Android/media/com.whatsapp/WhatsApp/Media/.Statuses"))
@@ -348,26 +381,50 @@ class MainActivity : FlutterActivity() {
         null
     }
 
+    private val thumbs = LinkedHashMap<String, String>()
+
+    private fun thumbFor(f: File, video: Boolean): String? {
+        val key = f.absolutePath + "@" + f.lastModified() + "@" + f.length()
+        synchronized(thumbs) { thumbs[key]?.let { return it } }
+        val data = thumbOf(f, video) ?: return null
+        synchronized(thumbs) {
+            thumbs[key] = data
+            val it = thumbs.keys.iterator()
+            while (thumbs.size > 120 && it.hasNext()) {
+                it.next()
+                it.remove()
+            }
+        }
+        return data
+    }
+
     private fun collectStatuses(): List<Map<String, Any?>> {
-        val out = ArrayList<Map<String, Any?>>()
+        val found = ArrayList<Triple<File, Boolean, Map<String, Any?>>>()
         for (source in statusDirs()) {
             for (f in statusFiles(source.dir)) {
                 val video = f.extension.lowercase() == "mp4"
-                out.add(
-                    mapOf(
-                        "path" to f.absolutePath,
-                        "name" to f.name,
-                        "kind" to if (video) "video" else "image",
-                        "size" to f.length(),
-                        "time" to f.lastModified(),
-                        "app" to source.app,
-                        "thumb" to thumbOf(f, video),
+                found.add(
+                    Triple(
+                        f,
+                        video,
+                        mapOf(
+                            "path" to f.absolutePath,
+                            "name" to f.name,
+                            "kind" to if (video) "video" else "image",
+                            "size" to f.length(),
+                            "time" to f.lastModified(),
+                            "app" to source.app,
+                        ),
                     ),
                 )
             }
         }
-        out.sortByDescending { (it["time"] as Long) }
-        return if (out.size > 80) out.subList(0, 80) else out
+        found.sortByDescending { it.third["time"] as Long }
+        val page = if (found.size > 80) found.subList(0, 80) else found
+        return page.mapIndexed { i, entry ->
+            if (i < 40) entry.third + ("thumb" to thumbFor(entry.first, entry.second))
+            else entry.third + ("thumb" to null)
+        }
     }
 
     private fun statuses(result: MethodChannel.Result) {
@@ -406,8 +463,11 @@ class MainActivity : FlutterActivity() {
                             "count" to files.size,
                         )
                     }
+                val files = statusDirs().flatMap { statusFiles(it.dir) }
                 val payload = mapOf(
                     "access" to hasStorageAccess(),
+                    "total" to files.size,
+                    "newest" to (files.maxOfOrNull { it.lastModified() } ?: 0L),
                     "sdk" to Build.VERSION.SDK_INT,
                     "mode" to accessMode(),
                     "sources" to counts.map { mapOf("app" to it.key, "count" to it.value) },
@@ -441,5 +501,6 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val REQUEST_STORAGE = 41
         const val REQUEST_READ = 42
+        const val REQUEST_NOTIFY = 43
     }
 }

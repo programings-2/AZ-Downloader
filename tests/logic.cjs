@@ -242,20 +242,22 @@ run("AZ.blob=disk");
     ],
   };
   run(
-    "AZ.host = async (op) => { if (op === 'statusInfo') return " +
+    "AZ.host = async (op) => { if (op === 'statusInfo') return Object.assign({}, " +
       JSON.stringify(info) +
-      "; if (op === 'statuses') return globalThis.__live; throw new Error('permission'); };",
+      ", { total: globalThis.__live.length, newest: globalThis.__live.reduce((m, x) => Math.max(m, x.time), 0) }); if (op === 'statuses') { globalThis.__scans = (globalThis.__scans || 0) + 1; return globalThis.__live; } throw new Error('permission'); };",
   );
-  run("globalThis.__live = " + JSON.stringify(live) + ";");
+  run("globalThis.__live = " + JSON.stringify(live) + "; globalThis.__scans = 0;");
   await run("loadStatuses()");
   assert.equal(run("state.statuses.list.length"), 2, "full scan fills the grid");
   const scanned = nodesFor("#app").innerHTML;
   assert.ok(scanned.includes("مباشر"), "live marker shows while watching");
   assert.ok(!scanned.includes("المجلدات التي نفحصها"), "ready state stays clean");
   run("statusPicked = new Set(['/wa/a.jpg'])");
+  const scans = run("globalThis.__scans");
   await run("loadStatuses(true)");
   assert.equal(run("state.statuses.list.length"), 2, "quiet scan keeps the grid");
   assert.equal(run("statusPicked.has('/wa/a.jpg')"), true, "selection survives refresh");
+  assert.equal(run("globalThis.__scans"), scans, "unchanged folder skips the expensive scan");
   run(
     "globalThis.__live = " +
       JSON.stringify(live.concat([{ path: "/wa/c.jpg", name: "c.jpg", kind: "image", time: 3, thumb: "" }])) +
@@ -263,6 +265,7 @@ run("AZ.blob=disk");
   );
   await run("loadStatuses(true)");
   assert.equal(run("state.statuses.list.length"), 3, "new status appears without a manual refresh");
+  assert.equal(run("globalThis.__scans"), scans + 1, "changed folder triggers one scan");
   run(
     "globalThis.__live = " +
       JSON.stringify(live) +
@@ -279,6 +282,26 @@ run("AZ.blob=disk");
   assert.ok(empty.includes("Android/media/com.whatsapp/WhatsApp/Media/.Statuses"), "diagnostics names the folder");
   assert.ok(empty.includes("أندرويد 34"), "diagnostics reports the Android level");
   assert.ok(empty.includes("الوصول إلى جميع الملفات"), "diagnostics reports the access model");
+  run("AZ.native = true; state.jobs = []; createJob({ title: 'clip', source: 's', options: [{ url: 'https://fixture.test/coast.mp4', ext: 'mp4', kind: 'video', size: 1, clean: null }] }, 0, true);");
+  const jobId = run("state.jobs[0].id");
+  run(
+    "window.azProgress(" +
+      JSON.stringify(jobId) +
+      ", 'complete', 1, 10, 0, '', '')",
+  );
+  assert.equal(
+    run("state.jobs[0].status"),
+    "failed",
+    "a completed task without a saved file is reported as failed",
+  );
+  run("state.jobs[0].status = 'running';");
+  run(
+    "window.azProgress(" +
+      JSON.stringify(jobId) +
+      ", 'complete', 1, 10, 0, '', 'content://media/1')",
+  );
+  assert.equal(run("state.jobs[0].status"), "done", "a saved task completes");
+
   run("AZ.native = false; page = 28; state.statuses = { list: [], info: null, loading: false, error: '' }; render();");
   assert.ok(
     nodesFor("#app").innerHTML.includes("المتابعة من التطبيق فقط"),

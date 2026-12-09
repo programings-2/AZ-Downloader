@@ -64,6 +64,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   late final WebViewController ui;
   StreamSubscription<TaskUpdate>? updates;
   final events = <String, List<dynamic>>{};
+  final sizes = <String, int>{};
   bool ready = false;
   late final Future<void> started;
   @override
@@ -95,6 +96,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           final ext = event.task.filename.contains('.')
               ? event.task.filename.split('.').last.toLowerCase()
               : 'mp4';
+          final expected = sizes.remove(event.task.taskId) ?? 0;
+          if (!await intact(event.task.taskId, ext, expected)) {
+            await emit(event.task.taskId, ['failed', 0, 0, 0, 'network', '']);
+            return;
+          }
           final saved = await publish(event.task.taskId, ext);
           await emit(event.task.taskId, [
             'complete',
@@ -111,6 +117,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         emit(event.task.taskId, [event.status.name, -1, 0, 0, reason]);
       }
       if (event is TaskProgressUpdate && event.progress >= 0) {
+        sizes[event.task.taskId] = event.expectedFileSize;
         emit(event.task.taskId, [
           'running',
           event.progress,
@@ -132,7 +139,36 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   Future<void> start() async {
+    await transfers.downloader.configure(
+      globalConfig: [
+        (Config.requestTimeout, const Duration(minutes: 15)),
+        (Config.resourceTimeout, const Duration(minutes: 15)),
+      ],
+      androidConfig: [
+        (Config.runInForegroundIfFileLargerThan, 8 * 1024 * 1024),
+      ],
+    );
     await transfers.downloader.start();
+  }
+
+  Future<bool> intact(String id, String ext, int expected) async {
+    try {
+      final f = await transfers.file({'id': id, 'ext': ext});
+      if (!await f.exists()) return false;
+      final size = await f.length();
+      if (size == 0) return false;
+      if (expected > 0 && (size - expected).abs() > expected * 0.02) {
+        await f.delete();
+        return false;
+      }
+      if (await transfers.looksLikeMarkup(f)) {
+        await f.delete();
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<String?> publish(String id, String ext) async {
@@ -259,6 +295,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           break;
         case 'saveStatus':
           result = await transfers.saveStatus(a);
+          break;
+        case 'copy':
+          await Transfers.media.invokeMethod('copy', {'text': a['text'] ?? ''});
+          result = true;
           break;
         case 'statusPermission':
           result = await transfers.requestAllFiles();

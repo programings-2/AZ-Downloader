@@ -409,7 +409,20 @@ const AZ = (() => {
       tx.onerror = () => no(tx.error);
     });
   }
+  let warmed = false;
+  async function warm() {
+    if (warmed) return;
+    warmed = true;
+    try {
+      const base = await serverBase();
+      await fetch(base + "/api/health", {
+        cache: "no-store",
+        signal: timeoutSignal(75000),
+      });
+    } catch (_) {}
+  }
   return {
+    warm,
     resolve,
     bind,
     unbind,

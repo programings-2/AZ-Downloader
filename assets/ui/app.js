@@ -21,8 +21,8 @@ const defaults = {
   folders: ["AZ Downloads"],
   folder: "AZ Downloads",
   notify: true,
-  parallel: 2,
-  retries: 1,
+  parallel: 3,
+  retries: 2,
   wifi: false,
   clean: false,
   dateNames: false,
@@ -38,7 +38,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.3";
+const VERSION = "0.9.4";
 const sections = [5, 13, 10, 28, 25],
   navIcons = ["House", "Globe", "Download", "Camera", "Ellipsis"],
   navLabels = { 28: ["الحالات", "Statuses"] };
@@ -1654,7 +1654,16 @@ function statusDirsBlock(info, appName) {
                 : d.count + t(" ملف", " files")),
         ),
       )
-      .join("")
+      .join("") +
+    row(
+      "Copy",
+      t("انسخ تقرير الفحص", "Copy the scan report"),
+      t(
+        "إن لم تظهر الحالات، أرسل لنا هذا التقرير.",
+        "If statuses stay empty, send us this report.",
+      ),
+      "statusCopy",
+    )
   );
 }
 function statusesPage() {
@@ -1840,6 +1849,7 @@ function statusesPage() {
 }
 let statusBusy = false;
 let statusSig = "";
+let statusQuick = "";
 let statusTimer = 0;
 const statusSigOf = (list, error) =>
   error + "|" + list.map((x) => x.path + ":" + x.time).sort().join("|");
@@ -1867,6 +1877,15 @@ async function loadStatuses(quiet) {
   try {
     info = await AZ.host("statusInfo");
   } catch (e) {}
+  const quick =
+    info && typeof info.total === "number"
+      ? "q|" + info.access + "|" + info.total + "|" + info.newest
+      : "";
+  if (quiet && quick && quick === statusQuick && !state.statuses.error) {
+    statusBusy = false;
+    state.statuses.info = info;
+    return;
+  }
   let list = quiet ? state.statuses.list : [];
   let error = "";
   try {
@@ -1884,6 +1903,7 @@ async function loadStatuses(quiet) {
     return;
   }
   statusSig = sig;
+  statusQuick = quick;
   state.statuses = { list, info, loading: false, error };
   const live = new Set(list.map((x) => x.path));
   statusPicked = new Set([...statusPicked].filter((p) => live.has(p)));
@@ -2049,7 +2069,8 @@ window.azProgress = (id, status, p, size, speed, reason, saved) => {
     pump();
     return;
   }
-  if (status === "complete") finishJob(j, true);
+  if (status === "complete")
+    saved ? finishJob(j, true) : finishJob(j, false, "storage");
   else if (["failed", "notFound", "canceled"].includes(status))
     finishJob(j, false, reason || "network");
   else if (!paint(j)) changed();
@@ -2125,6 +2146,45 @@ async function handle(a, v) {
       statusPicked.has(v) ? statusPicked.delete(v) : statusPicked.add(v);
       render();
       return;
+    case "statusCopy": {
+      const i = state.statuses.info || {};
+      const lines = [
+        "AZ " +
+          VERSION +
+          " · Android " +
+          (i.sdk || "?") +
+          " · " +
+          (i.mode || "?") +
+          " · access=" +
+          (i.access ? "yes" : "no") +
+          " · watching=" +
+          (i.watching ? "yes" : "no"),
+        "statuses=" +
+          state.statuses.list.length +
+          " · error=" +
+          (state.statuses.error || "-"),
+      ].concat(
+        (Array.isArray(i.dirs) ? i.dirs : []).map(
+          (d) =>
+            d.app +
+            ": " +
+            d.path +
+            " · exists=" +
+            d.exists +
+            " · readable=" +
+            d.readable +
+            " · files=" +
+            d.count,
+        ),
+      );
+      try {
+        await AZ.host("copy", { text: lines.join("\n") });
+        toast(t("تم النسخ", "Copied"));
+      } catch (e) {
+        toast(t("تعذر النسخ", "Could not copy"));
+      }
+      return;
+    }
     case "statusSave":
       await saveStatuses([...statusPicked]);
       return;
@@ -2609,6 +2669,7 @@ async function boot() {
   setTimeout(() => {
     if (page === 1 && !gallery) switchTo(state.intro ? 5 : 2);
   }, 850);
+  AZ.warm();
   if (AZ.native) {
     const shared = await AZ.host("ready");
     if (shared) window.azShared(shared);
@@ -2634,5 +2695,6 @@ window.azStatusesChanged = () => {
   if (page === 28 && AZ.native && !statusBusy) loadStatuses(true).catch(() => {});
 };
 window.azResume = () => {
+  AZ.warm();
   if (page === 28 && AZ.native && !statusBusy) loadStatuses(true).catch(() => {});
 };

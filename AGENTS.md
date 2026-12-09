@@ -154,3 +154,29 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
 - `openAllFiles()` returns `false` when neither settings intent resolves, and JS toasts the manual path (`Settings → Apps → AZ Downloader`) instead of pretending it worked.
 - `onRequestPermissionsResult` now reacts to `REQUEST_READ` (API ≤ 29) by firing `notifyStatuses()`, so the page reloads the moment the dialog is answered.
 - `statusInfo` reports `sdk` and `mode` (`allfiles` ≥ API 30, `storage` below); the diagnostics block prints them next to the folder list, and each folder is labelled found / unreadable / N files.
+
+## 0.9.4: downloads that finish, and a cheap status poll
+
+- Android 14+ refuses a `dataSync` foreground service unless the app declares the permission and the
+  service type. The manifest now carries `FOREGROUND_SERVICE_DATA_SYNC`, `RUN_USER_INITIATED_JOBS` and
+  `POST_NOTIFICATIONS`, plus `<service android:name="androidx.work.impl.foreground.SystemForegroundService"
+  android:foregroundServiceType="dataSync" tools:node="merge" />`. Without these every background_downloader
+  task died with a SecurityException, which reads as "the download is broken".
+- `MainActivity.onResume` asks for `POST_NOTIFICATIONS` once on API 33+.
+- `FileDownloader().configure` raises `requestTimeout`/`resourceTimeout` to 15 min and runs files over
+  8 MB in the foreground service, so a long proxy transfer is not killed at the 3 min default.
+- `TaskStatus.complete` is verified before publishing: `intact()` rejects an empty file, a size that
+  misses the expected length by more than 2%, and anything that starts with `<!doctype`/`<html`/`<?xml`
+  (a proxy error page saved as media). Broken files are deleted so a retry re-downloads.
+- `publish()` copies on a worker thread and answers on the UI thread; a 200 MB copy no longer freezes the UI.
+- Thumbnails are cached by `path@mtime@size` and only the newest 40 files get one, so repeated scans are
+  cheap. `statusInfo` returns `total` and `newest`; `loadStatuses(quiet)` skips the expensive `statuses`
+  call when both are unchanged — the 3 s poll now costs two directory listings.
+- Status discovery walks up to two levels below `Android/media/<pkg>/<app>` and accepts `.Statuses` or
+  `Statuses`, so renamed or nested folders are found instead of silently missing.
+- `azProgress` treats `complete` without a saved URI as a failure instead of a silent success.
+- The statuses diagnostics block ends with «انسخ تقرير الفحص», which puts the whole scan report on the
+  clipboard through the new `copy` op — the fastest way to debug a device we cannot see.
+- `AZ.warm()` pings `/api/health` at boot and on resume, so the free-tier server is awake before the
+  first analysis instead of adding 30-60 s to it.
+- Defaults: `parallel` 3, `retries` 2.

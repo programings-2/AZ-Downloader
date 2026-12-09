@@ -45,6 +45,7 @@ class Transfers {
     'mp4',
     'webm',
     'mov',
+    'mkv',
     'jpg',
     'png',
     'webp',
@@ -97,6 +98,20 @@ class Transfers {
     final base = raw.replaceAll(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '').trim();
     if (base.isEmpty) return null;
     return '$base.$ext';
+  }
+
+  Future<bool> looksLikeMarkup(File f) async {
+    try {
+      final raf = await f.open();
+      final head = await raf.read(256);
+      await raf.close();
+      final text = String.fromCharCodes(head).toLowerCase();
+      return text.contains("<!doctype") ||
+          text.contains("<html") ||
+          text.trimLeft().startsWith("<?xml");
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<String?> publish(File f, String name, String ext) async {
