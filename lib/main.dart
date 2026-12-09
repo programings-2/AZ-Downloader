@@ -89,8 +89,23 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         'AZHost',
         onMessageReceived: (m) => dispatch(m.message),
       );
-    updates = transfers.downloader.updates.listen((event) {
+    updates = transfers.downloader.updates.listen((event) async {
       if (event is TaskStatusUpdate) {
+        if (event.status == TaskStatus.complete) {
+          final ext = event.task.filename.contains('.')
+              ? event.task.filename.split('.').last.toLowerCase()
+              : 'mp4';
+          final saved = await publish(event.task.taskId, ext);
+          await emit(event.task.taskId, [
+            'complete',
+            1,
+            0,
+            0,
+            '',
+            saved ?? '',
+          ]);
+          return;
+        }
         final reason =
             event.exception is TaskFileSystemException ? 'storage' : 'network';
         emit(event.task.taskId, [event.status.name, -1, 0, 0, reason]);
@@ -113,6 +128,17 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   Future<void> start() async {
     await transfers.downloader.start();
+  }
+
+  Future<String?> publish(String id, String ext) async {
+    try {
+      final f = await transfers.file({'id': id, 'ext': ext});
+      if (!await f.exists()) return null;
+      final name = await transfers.displayName(id, ext) ?? '$id.$ext';
+      return await transfers.publish(f, name, ext);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> js(String name, List<dynamic> args) => ui.runJavaScript(
@@ -232,10 +258,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           break;
         case 'download':
           await started;
-          result = await transfers.enqueue(
-            a,
-            (id, size) => emit(id, ['complete', 1, size, 0]),
-          );
+          result = await transfers.enqueue(a, (id, size) async {
+            final saved = await publish(id, a['ext'] as String);
+            await emit(id, ['complete', 1, size, 0, '', saved ?? '']);
+          });
           break;
         case 'browse':
           result = await Navigator.of(context).push<String>(

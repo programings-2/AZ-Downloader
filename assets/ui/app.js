@@ -612,7 +612,10 @@ function fileRow(j) {
   return row(
     kindIcon(j.option.kind),
     j.name,
-    optLabel(j.option) + " · " + bytes(j.size || j.option.size),
+    optLabel(j.option) +
+      " · " +
+      bytes(j.size || j.option.size) +
+      (j.saved ? t(" · في الاستوديو", " · in gallery") : ""),
     "file",
     j.id,
   );
@@ -1647,6 +1650,7 @@ async function transfer(j) {
         id: j.id,
         url: j.option.url,
         ext: j.option.ext,
+        name: j.name,
         retries: state.retries,
         wifi: state.wifi,
       });
@@ -1710,12 +1714,13 @@ async function transfer(j) {
       );
   }
 }
-window.azProgress = (id, status, p, size, speed, reason) => {
+window.azProgress = (id, status, p, size, speed, reason, saved) => {
   const j = state.jobs.find((x) => x.id === id);
   if (!j || j.status === "done") return;
   if (p >= 0) j.progress = p;
   if (size > 0) j.size = size;
   j.speed = speed || 0;
+  if (typeof saved === "string" && saved) j.saved = saved;
   if (status === "paused") {
     j.pausedNative = true;
     j.status = "held";

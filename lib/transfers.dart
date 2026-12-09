@@ -16,6 +16,29 @@ Uri webUri(String raw) {
 }
 
 class Transfers {
+  static const media = MethodChannel('az/media');
+  static const mimeTypes = {
+    'mp4': 'video/mp4',
+    'webm': 'video/webm',
+    'mov': 'video/quicktime',
+    'mkv': 'video/x-matroska',
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'png': 'image/png',
+    'webp': 'image/webp',
+    'gif': 'image/gif',
+    'mp3': 'audio/mpeg',
+    'm4a': 'audio/mp4',
+    'ogg': 'audio/ogg',
+    'wav': 'audio/wav',
+  };
+  static String kindOf(String ext) {
+    if (const {'mp4', 'webm', 'mov', 'mkv'}.contains(ext)) return 'video';
+    if (const {'jpg', 'jpeg', 'png', 'webp', 'gif'}.contains(ext)) return 'image';
+    if (const {'mp3', 'm4a', 'ogg', 'wav'}.contains(ext)) return 'audio';
+    return 'file';
+  }
+
   FileDownloader get downloader => FileDownloader();
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   static const extensions = {
@@ -45,6 +68,50 @@ class Transfers {
     final root = await getApplicationDocumentsDirectory();
     final dir = await Directory('${root.path}/AZ').create(recursive: true);
     return File('${dir.path}/${a['id']}.${a['ext']}');
+  }
+
+  Future<File> indexFile() async => File(
+        '${(await getApplicationDocumentsDirectory()).path}/AZ/.index.json',
+      );
+
+  Future<Map<String, dynamic>> readIndex() async {
+    final f = await indexFile();
+    if (!await f.exists()) return {};
+    try {
+      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> remember(String id, String name) async {
+    final f = await indexFile();
+    final data = await readIndex();
+    data[id] = name;
+    await f.writeAsString(jsonEncode(data), flush: true);
+  }
+
+  Future<String?> displayName(String id, String ext) async {
+    final raw = (await readIndex())[id] as String?;
+    if (raw == null || raw.trim().isEmpty) return null;
+    final base = raw.replaceAll(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '').trim();
+    if (base.isEmpty) return null;
+    return '$base.$ext';
+  }
+
+  Future<String?> publish(File f, String name, String ext) async {
+    try {
+      return await media.invokeMethod<String>('save', {
+        'path': f.path,
+        'name': name,
+        'mime': mimeTypes[ext] ?? 'application/octet-stream',
+        'kind': kindOf(ext),
+      });
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
   }
 
   Future<dynamic> request(Json a) async {
@@ -89,6 +156,12 @@ class Transfers {
     Future<void> Function(String, int) localDone,
   ) async {
     final dst = await file(a);
+    await remember(
+      a['id'] as String,
+      (a['name'] as String?)?.trim().isNotEmpty == true
+          ? a['name'] as String
+          : '${a['id']}.${a['ext']}',
+    );
     if (await dst.exists()) {
       await localDone(a['id'], await dst.length());
       return true;
@@ -152,7 +225,9 @@ class Transfers {
     );
     if (await dir.exists()) {
       await for (final entry in dir.list()) {
-        if (entry is! File || entry.path.endsWith('.part')) continue;
+        if (entry is! File ||
+            entry.path.endsWith('.part') ||
+            entry.uri.pathSegments.last.startsWith('.')) continue;
         final id = entry.uri.pathSegments.last.split('.').first;
         result[id] = {
           'status': 'complete',

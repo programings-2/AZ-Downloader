@@ -80,3 +80,12 @@ option (`cleanIndex`), tags each quality, and warns on the confirm sheet when no
 Backup copy lives in `/workspace/keys/`. Losing the keystore forces uninstall/reinstall for the next update,
 because Android refuses same-package APKs signed with a different key.
 APKs before 0.6.3 were debug-signed, so installing 0.6.3 over them requires uninstalling first.
+
+## Gallery publishing (0.7.0+)
+
+Downloads land in app-private storage (`/data/user/0/<pkg>/app_flutter/AZ`), invisible to the gallery.
+After each completed task the Dart side calls `MethodChannel('az/media').save` with `{path,name,mime,kind}`;
+`MainActivity.publish()` inserts into `MediaStore.Video/Images/Audio/Downloads` under `.../AZ Downloader`
+(API 29+, `IS_PENDING` handshake) or copies to `getExternalStoragePublicDirectory()` and runs `MediaScannerConnection.scanFile` (API ≤28,
+one-time `WRITE_EXTERNAL_STORAGE` request). Display names come from `AZ/.index.json`, written by `Transfers.enqueue`.
+The private copy is kept for in-app playback/sharing, so a download uses twice its size on disk.
