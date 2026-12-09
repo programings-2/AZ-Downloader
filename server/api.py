@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import socketserver
 import subprocess
 import sys
@@ -773,7 +774,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         query = urllib.parse.parse_qs(parsed.query)
         if parsed.path == "/api/health":
-            return self.send_json(200, {"ok": True, "ytdlp": yt_dlp.version.__version__})
+            runtimes = [r for r in ("deno", "node") if shutil.which(r)]
+            return self.send_json(200, {
+                "ok": True,
+                "ytdlp": yt_dlp.version.__version__,
+                "js": runtimes,
+                "cookies": bool(cookie_file()),
+            })
         if parsed.path == "/api/resolve":
             raw = (query.get("url") or [""])[0].strip()
             if not re.match(r"^https?://", raw):
