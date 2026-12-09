@@ -63,12 +63,15 @@ COOKIES = os.path.join(ROOT, "server", "cookies.txt")
 
 YOUTUBE_CLIENTS = [
     "default",
+    "tv_simply",
+    "web_safari",
     "tv_embedded",
     "android_music",
     "android_vr",
     "android",
-    "mweb",
     "ios",
+    "mweb",
+    "web_embedded",
     "tv",
 ]
 
