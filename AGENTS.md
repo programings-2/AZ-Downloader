@@ -122,3 +122,20 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
   link-button groups use `.actions` so they sit together instead of being pushed to both edges.
 - `state.notices` was write-only after the notifications page was removed; the in-app notification
   toggle now raises a toast from `finishJob()`.
+
+## 0.9.1: statuses tab + verdict card
+
+- `sections = [5, 13, 10, 28, 25]` — WhatsApp statuses (page 28) took the library slot in the bottom
+  bar; library is reachable from More (`row("Library", …, "nav", 14)`). `navLabels[28]` keeps the tab
+  label short ("الحالات") while the page heading stays "حالات واتساب".
+- The statuses page answers one question before anything else: can it save right now? `statusBanner()`
+  renders one of five verdicts (web-only, permission missing, reading, WhatsApp not found, found but
+  empty, ready with a count). Never drop the verdict — it is the only signal a user gets.
+- `MethodChannel('az/media')` gained `statusInfo`, which returns `{access, sources:[{app,count}]}`
+  from `MainActivity.statusInfo()`. `statuses()` alone cannot tell "WhatsApp absent" from "no statuses
+  today"; keep both calls in `loadStatuses()` (info first, then the list) and swallow info failures.
+- `.wbar` (save selected / save all) is fixed above the bottom nav:
+  `bottom: calc(max(7px, env(safe-area-inset-bottom)) + 78px)`. `.wgrid` reserves 160px so the last row
+  never hides behind the bar.
+- Verdict modifiers are namespaced (`is-ok`, `is-warn`, `is-bad`, `is-info`) because the global
+  `.warn { color: var(--red) }` utility would otherwise repaint the whole card.

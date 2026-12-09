@@ -124,6 +124,17 @@ class Transfers {
     }
   }
 
+  Future<Map<String, dynamic>> statusInfo() async {
+    try {
+      final m = await media.invokeMethod<Map>('statusInfo');
+      return Map<String, dynamic>.from(m ?? const {});
+    } on PlatformException catch (e) {
+      throw StateError(e.code);
+    } on MissingPluginException {
+      throw StateError('unsupported');
+    }
+  }
+
   Future<String?> saveStatus(Json a) async {
     try {
       return await media.invokeMethod<String>('saveStatus', {

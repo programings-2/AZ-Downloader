@@ -180,7 +180,7 @@ run("AZ.blob=disk");
   const frames = process.argv[2];
   if (frames) fs.mkdirSync(frames, { recursive: true });
   for (const theme of ["light", "dark"])
-    for (let n = 1; n <= 27; n++) {
+    for (let n = 1; n <= 28; n++) {
       run("designFrame(" + n + ",'" + theme + "')");
       assert.ok(nodesFor("#app").innerHTML.includes("<main"));
       if (frames)
@@ -189,8 +189,40 @@ run("AZ.blob=disk");
           nodesFor("#app").innerHTML,
         );
     }
+  run("page = 5; render();");
+  const nav = nodesFor("#app").innerHTML;
+  assert.ok(nav.includes(">الحالات<"), "statuses tab sits in the bottom bar");
+  assert.ok(!nav.includes(">المكتبة<"), "library left the bottom bar");
+  assert.ok(nav.includes('data-a="nav" data-v="28"'), "statuses tab routes to page 28");
+  const verdicts = [
+    [{ list: [], info: { access: false, sources: [] }, error: "permission" }, "الصلاحية ناقصة"],
+    [{ list: [], info: { access: true, sources: [] }, error: "" }, "لم يُعثر على واتساب"],
+    [{ list: [], info: { access: true, sources: [{ app: "whatsapp", count: 0 }] }, error: "" }, "لا توجد حالات الآن"],
+    [
+      {
+        list: [
+          { path: "/wa/a.jpg", name: "a.jpg", kind: "image", time: 1, thumb: "" },
+          { path: "/wa/b.mp4", name: "b.mp4", kind: "video", time: 2, thumb: "" },
+        ],
+        info: { access: true, sources: [{ app: "whatsapp", count: 2 }] },
+        error: "",
+      },
+      "جاهز — 2 حالة قابلة للحفظ",
+    ],
+  ];
+  run("AZ.native = true; page = 28;");
+  for (const [status, text] of verdicts) {
+    run("state.statuses = " + JSON.stringify(status) + "; render();");
+    const html = nodesFor("#app").innerHTML;
+    assert.ok(html.includes("wstatus"), "statuses verdict card renders");
+    assert.ok(html.includes(text), "statuses verdict: " + text);
+  }
+  const ready = nodesFor("#app").innerHTML;
+  assert.equal((ready.match(/class="wcell/g) || []).length, 2);
+  assert.ok(ready.includes("حفظ الكل (2)"), "save-all carries the count");
+  run("AZ.native = false; state.statuses = { list: [], info: null, loading: false, error: '' };");
   console.log(
-    "PASS 54 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks (" +
+    "PASS 56 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, statuses tab verdicts (" +
       requests +
       " fixture requests).",
   );

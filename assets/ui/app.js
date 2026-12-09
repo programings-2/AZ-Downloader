@@ -38,9 +38,10 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.0";
-const sections = [5, 13, 10, 14, 25],
-  navIcons = ["House", "Globe", "Download", "Library", "Ellipsis"];
+const VERSION = "0.9.1";
+const sections = [5, 13, 10, 28, 25],
+  navIcons = ["House", "Globe", "Download", "Camera", "Ellipsis"],
+  navLabels = { 28: ["الحالات", "Statuses"] };
 const titles = [
   null,
   ["مرحبًا", "Welcome"],
@@ -302,7 +303,7 @@ function switchTo(n) {
   page = n;
   render();
   scrollTo(0, 0);
-  if (n === 28 && AZ.native && !state.statuses.list.length && !state.statuses.loading)
+  if (n === 28 && AZ.native && !state.statuses.loading)
     loadStatuses().catch(() => {});
 }
 function back() {
@@ -1375,13 +1376,7 @@ function pageBody() {
       return (
         titleBlock(25) +
         '<div class="section"><h2>' + t("الأدوات", "Tools") + "</h2></div>" +
-        row(
-          "Image",
-          t("حالات واتساب", "WhatsApp statuses"),
-          t("احفظها قبل أن تختفي", "Save them before they expire"),
-          "nav",
-          28,
-        ) +
+        row("Library", title(14), t("كل ما نزّلته، بالمجلدات", "Everything you saved, by folder"), "nav", 14) +
         row("Star", t("المفضلة", "Favorites"), "", "favorites") +
         row("Layers", title(12), "", "nav", 12) +
         row("Folder", title(19), "", "nav", 19) +
@@ -1497,7 +1492,7 @@ function render() {
               (n === tab ? ' aria-current="page"' : "") +
               ">" +
               icon(navIcons[i]) +
-              esc(title(n)) +
+              esc(navLabels[n] ? t(...navLabels[n]) : title(n)) +
               (n === 10 ? badge() : "") +
               "</button>",
           )
@@ -1612,53 +1607,153 @@ function changed() {
   )
     render();
 }
+function statusBanner(kind, ic, head, sub, extra = "") {
+  return (
+    '<div class="wstatus is-' +
+    kind +
+    '"><span class="symbol">' +
+    icon(ic) +
+    '</span><span class="grow wrap"><b>' +
+    esc(head) +
+    "</b><small>" +
+    esc(sub) +
+    "</small></span>" +
+    (extra || "") +
+    "</div>"
+  );
+}
 function statusesPage() {
   const s = state.statuses;
+  const info = s.info || {};
+  const sources = Array.isArray(info.sources) ? info.sources : [];
+  const appName = (k) =>
+    k === "business" ? t("واتساب بزنس", "WhatsApp Business") : t("واتساب", "WhatsApp");
+  const count = s.list.length;
+  const refresh = round("RotateCcw", "statuses", t("تحديث", "Refresh"));
+  let banner;
   if (!AZ.native)
-    return (
-      titleBlock(28) +
-      empty(
-        "Info",
-        t("على التطبيق فقط", "App only"),
-        t(
-          "حفظ الحالات يحتاج تطبيق أندرويد للوصول إلى مجلد واتساب.",
-          "Saving statuses needs the Android app to reach the WhatsApp folder.",
-        ),
-      )
+    banner = statusBanner(
+      "info",
+      "Info",
+      t("المتابعة من التطبيق فقط", "App only"),
+      t(
+        "حفظ الحالات يحتاج تطبيق أندرويد للوصول إلى مجلد واتساب.",
+        "Saving statuses needs the Android app to reach the WhatsApp folder.",
+      ),
+      refresh,
     );
-  if (s.error === "permission")
-    return (
-      titleBlock(28) +
-      empty(
-        "Shield",
-        t("صلاحية الوصول للملفات", "File access needed"),
-        t(
-          "أندرويد يمنع قراءة مجلد الحالات دون صلاحية «الوصول إلى جميع الملفات».",
-          "Android blocks the statuses folder without “All files access”.",
-        ),
-      ) +
-      button(t("منح الصلاحية", "Grant access"), "statusPerm", "", "Shield")
+  else if (s.error === "permission" || info.access === false)
+    banner = statusBanner(
+      "warn",
+      "Shield",
+      t("غير جاهز: الصلاحية ناقصة", "Not ready: access missing"),
+      t(
+        "أندرويد يمنع قراءة مجلد الحالات دون صلاحية «الوصول إلى جميع الملفات».",
+        "Android blocks the statuses folder without “All files access”.",
+      ),
+      button(t("منح الصلاحية", "Grant access"), "statusPerm", "", "Shield", "secondary"),
     );
-  if (s.loading)
-    return (
-      titleBlock(28) +
-      empty("RotateCcw", t("جاري القراءة", "Reading"), t("قد يأخذ ثانية.", "One second."))
+  else if (s.loading)
+    banner = statusBanner(
+      "info",
+      "RotateCcw",
+      t("جارٍ الفحص…", "Checking…"),
+      t("نقرأ مجلد الحالات الآن.", "Reading the statuses folder."),
     );
-  if (!s.list.length)
-    return (
-      titleBlock(28) +
-      empty(
-        "Image",
-        t("لا توجد حالات", "No statuses"),
-        t(
-          "افتح واتساب وشاهد حالة ثم اضغط تحديث.",
-          "Open WhatsApp, view a status, then refresh.",
-        ),
-      ) +
-      button(t("تحديث", "Refresh"), "statuses", "", "RotateCcw")
+  else if (s.error)
+    banner = statusBanner(
+      "bad",
+      "TriangleAlert",
+      t("تعذّر قراءة المجلد", "Could not read the folder"),
+      t("أعد المحاولة بعد لحظات.", "Try again in a moment."),
+      refresh,
     );
+  else if (!sources.length)
+    banner = statusBanner(
+      "bad",
+      "TriangleAlert",
+      t("لم يُعثر على واتساب", "WhatsApp not found"),
+      t(
+        "ثبّت واتساب وافتح حالة واحدة على الأقل، ثم اضغط تحديث.",
+        "Install WhatsApp and open at least one status, then refresh.",
+      ),
+      refresh,
+    );
+  else if (!count)
+    banner = statusBanner(
+      "info",
+      "Camera",
+      t("واتساب موجود، لا توجد حالات الآن", "WhatsApp found, no statuses yet"),
+      t(
+        "افتح واتساب وشاهد حالة، ثم اضغط تحديث. الحالات تنتهي بعد 24 ساعة.",
+        "Open WhatsApp and view a status, then refresh. Statuses expire after 24 hours.",
+      ),
+      refresh,
+    );
+  else
+    banner = statusBanner(
+      "ok",
+      "CircleCheck",
+      t("جاهز — " + count + " حالة قابلة للحفظ", "Ready — " + count + " statuses to save"),
+      t(
+        "اختر ما تريد ثم اضغط حفظ، وستظهر في الاستوديو داخل مجلد AZ Downloader.",
+        "Pick what you want, then save; they land in the gallery under AZ Downloader.",
+      ),
+      refresh,
+    );
+  const srcRows = sources.length
+    ? '<div class="section"><h2>' +
+      t("المصادر المكتشفة", "Detected sources") +
+      "</h2></div>" +
+      sources
+        .map((x) =>
+          row(
+            x.app === "business" ? "Smartphone" : "Camera",
+            appName(x.app),
+            x.count
+              ? x.count + " " + t("ملف في مجلد الحالات", "files in the statuses folder")
+              : t("مجلد موجود بلا ملفات", "folder exists, empty"),
+          ),
+        )
+        .join("")
+    : "";
+  const steps =
+    '<div class="section"><h2>' +
+    t("كيف ينزل الحفظ", "How saving works") +
+    "</h2></div>" +
+    row(
+      "Camera",
+      t("١. شاهد حالة في واتساب", "1. View a status in WhatsApp"),
+      t("الحالات تبقى ٢٤ ساعة ثم تختفي.", "Statuses stay 24 hours, then expire."),
+    ) +
+    row(
+      "RotateCcw",
+      t("٢. اضغط تحديث في هذه الصفحة", "2. Tap refresh on this page"),
+      t("نقرأ مجلد الحالات مباشرة من الجهاز.", "We read the statuses folder on your device."),
+    ) +
+    row(
+      "Download",
+      t("٣. اختر الحالات ثم احفظ", "3. Pick the statuses and save"),
+      t("تُحفظ في الاستوديو دون علامة مائية.", "Saved to your gallery, no watermark."),
+    );
+  const head =
+    titleBlock(28, t("من واتساب إلى الاستوديو", "From WhatsApp to your gallery")) +
+    banner +
+    srcRows +
+    (AZ.native ? steps : "");
+  if (!count) return head;
+  const all = statusPicked.size === count;
   return (
-    titleBlock(28) +
+    head +
+    '<div class="section"><h2>' +
+    t("الحالات المتاحة", "Available statuses") +
+    "</h2>" +
+    (statusPicked.size
+      ? '<span class="hint">' +
+        t(statusPicked.size + " محدد", statusPicked.size + " selected") +
+        "</span>"
+      : "") +
+    "</div>" +
     '<div class="wgrid">' +
     s.list
       .map(
@@ -1682,25 +1777,47 @@ function statusesPage() {
     "</div>" +
     '<div class="wbar">' +
     button(
-      t("حفظ المحدد (" + statusPicked.size + ")", "Save selected (" + statusPicked.size + ")"),
+      t(
+        "حفظ المحدد (" + statusPicked.size + ")",
+        "Save selected (" + statusPicked.size + ")",
+      ),
       "statusSave",
       "",
       "Download",
+      statusPicked.size ? "primary" : "secondary",
     ) +
-    button(t("حفظ الكل", "Save all"), "statusAll", "", "Download") +
+    button(
+      all
+        ? t("إلغاء الكل", "Clear all")
+        : t("حفظ الكل (" + count + ")", "Save all (" + count + ")"),
+      all ? "statusNone" : "statusAll",
+      "",
+      all ? "X" : "Download",
+      "secondary",
+    ) +
     "</div>"
   );
 }
 async function loadStatuses() {
-  state.statuses = { list: [], loading: true, error: "" };
+  state.statuses = { list: [], info: null, loading: true, error: "" };
   render();
+  let info = null;
+  try {
+    info = await AZ.host("statusInfo");
+  } catch (e) {}
   try {
     const list = await AZ.host("statuses");
-    state.statuses = { list: Array.isArray(list) ? list : [], loading: false, error: "" };
+    state.statuses = {
+      list: Array.isArray(list) ? list : [],
+      info,
+      loading: false,
+      error: "",
+    };
     statusPicked = new Set();
   } catch (e) {
     state.statuses = {
       list: [],
+      info,
       loading: false,
       error: e.message === "permission" ? "permission" : "storage",
     };
@@ -1937,6 +2054,10 @@ async function handle(a, v) {
       return;
     case "statusAll":
       await saveStatuses(state.statuses.list.map((x) => x.path));
+      return;
+    case "statusNone":
+      statusPicked = new Set();
+      render();
       return;
     case "back":
       back();

@@ -55,6 +55,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "save" -> save(call, result)
                 "statuses" -> statuses(result)
+                "statusInfo" -> statusInfo(result)
                 "saveStatus" -> saveStatus(call, result)
                 "allFiles" -> {
                     openAllFiles()
@@ -264,6 +265,30 @@ class MainActivity : FlutterActivity() {
             try {
                 val list = collectStatuses()
                 runOnUiThread { result.success(list) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("storage", e.message ?: "failed", null) }
+            }
+        }.start()
+    }
+
+    private fun statusInfo(result: MethodChannel.Result) {
+        Thread {
+            try {
+                val exts = setOf("jpg", "jpeg", "png", "webp", "mp4")
+                val counts = LinkedHashMap<String, Int>()
+                for (dir in statusDirs()) {
+                    val key =
+                        if (dir.absolutePath.contains("w4b") || dir.absolutePath.contains("Business"))
+                            "business"
+                        else "whatsapp"
+                    val n = dir.listFiles()?.count { it.isFile && it.extension.lowercase() in exts } ?: 0
+                    counts[key] = (counts[key] ?: 0) + n
+                }
+                val payload = mapOf(
+                    "access" to hasStorageAccess(),
+                    "sources" to counts.map { mapOf("app" to it.key, "count" to it.value) },
+                )
+                runOnUiThread { result.success(payload) }
             } catch (e: Exception) {
                 runOnUiThread { result.error("storage", e.message ?: "failed", null) }
             }

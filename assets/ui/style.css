@@ -877,7 +877,7 @@ textarea {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: 8px;
-  margin: 10px 0 76px;
+  margin: 10px 0 160px;
 }
 .wcell {
   position: relative;
@@ -931,7 +931,7 @@ textarea {
 }
 .wbar {
   position: fixed;
-  bottom: max(7px, env(safe-area-inset-bottom));
+  bottom: calc(max(7px, env(safe-area-inset-bottom)) + 78px);
   left: 50%;
   transform: translateX(-50%);
   width: min(96%, 600px);
@@ -1081,4 +1081,66 @@ h2 {
   gap: 14px;
   flex-wrap: wrap;
   margin: 4px 2px 10px;
+}
+
+/* 0.9.1: statuses tab — verdict card, sources, action bar over the nav */
+.wstatus {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 17px;
+  border: 1px solid var(--edge);
+  background: var(--card);
+  margin: 4px 0 6px;
+}
+.wstatus > .symbol {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.wstatus b {
+  display: block;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--fg);
+}
+.wstatus small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.wstatus button {
+  align-self: center;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 46%;
+  padding: 10px 13px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.wstatus.is-ok {
+  border-color: var(--shade);
+  background: var(--glow);
+}
+.wstatus.is-ok > .symbol {
+  color: var(--a);
+}
+.wstatus.is-warn > .symbol,
+.wstatus.is-bad > .symbol {
+  color: var(--red);
+}
+.wstatus.is-warn b,
+.wstatus.is-bad b {
+  color: var(--red);
+}
+.wstatus.is-info > .symbol {
+  color: var(--muted);
+}
+.section .hint {
+  font-size: 12px;
+  color: var(--muted);
+  flex: 0 0 auto;
+  align-self: center;
 }
