@@ -8,6 +8,7 @@
 import concurrent.futures
 import hashlib
 import http.server
+import base64
 import json
 import mimetypes
 import os
@@ -81,15 +82,41 @@ YOUTUBE_CLIENTS = [
 JS_RUNTIMES = {"deno": {}, "node": {}}
 
 
+COOKIE_HEADER = "# Netscape HTTP Cookie File\n"
+
+
+def decode_cookies(raw):
+    text = raw.strip()
+    if not text:
+        return ""
+    if "\t" not in text and not text.startswith("#"):
+        try:
+            decoded = base64.b64decode(text, validate=True).decode("utf-8", "replace")
+            if "\t" in decoded:
+                text = decoded
+        except Exception:
+            pass
+    text = text.replace("\\n", "\n").replace("\\t", "\t")
+    if not text.lstrip().startswith("#"):
+        text = COOKIE_HEADER + text
+    return text if text.endswith("\n") else text + "\n"
+
+
 def cookie_file():
-    raw = os.environ.get("YT_COOKIES", "").strip()
-    if raw:
-        path = os.path.join(tempfile.gettempdir(), "az-yt-cookies.txt")
-        if not os.path.exists(path) or os.path.getsize(path) == 0:
-            with open(path, "w") as handle:
-                handle.write(raw.replace("\\n", "\n") + "\n")
+    raw = os.environ.get("YT_COOKIES", "")
+    path = os.path.join(tempfile.gettempdir(), "az-yt-cookies.txt")
+    if raw.strip():
+        with open(path, "w") as handle:
+            handle.write(decode_cookies(raw))
         return path
     return COOKIES if os.path.exists(COOKIES) else ""
+
+
+def cookie_lines(path):
+    if not path or not os.path.exists(path):
+        return 0
+    with open(path, errors="replace") as handle:
+        return sum(1 for line in handle if "youtube.com" in line)
 
 
 def base_opts():
@@ -779,7 +806,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 "ok": True,
                 "ytdlp": yt_dlp.version.__version__,
                 "js": runtimes,
-                "cookies": bool(cookie_file()),
+                "cookies": cookie_lines(cookie_file()),
             })
         if parsed.path == "/api/resolve":
             raw = (query.get("url") or [""])[0].strip()
