@@ -15,6 +15,7 @@ import re
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -72,13 +73,28 @@ YOUTUBE_CLIENTS = [
 ]
 
 
+def cookie_file():
+    raw = os.environ.get("YT_COOKIES", "").strip()
+    if raw:
+        path = os.path.join(tempfile.gettempdir(), "az-yt-cookies.txt")
+        if not os.path.exists(path) or os.path.getsize(path) == 0:
+            with open(path, "w") as handle:
+                handle.write(raw.replace("\\n", "\n") + "\n")
+        return path
+    return COOKIES if os.path.exists(COOKIES) else ""
+
+
 def base_opts():
     opts = {
         "extractor_args": {"youtube": {"player_client": list(YOUTUBE_CLIENTS)}},
         "extractor_retries": 2,
     }
-    if os.path.exists(COOKIES):
-        opts["cookiefile"] = COOKIES
+    cookies = cookie_file()
+    if cookies:
+        opts["cookiefile"] = cookies
+    proxy = os.environ.get("YT_PROXY", "").strip()
+    if proxy:
+        opts["proxy"] = proxy
     return opts
 
 
