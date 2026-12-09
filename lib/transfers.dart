@@ -114,6 +114,40 @@ class Transfers {
     }
   }
 
+  Future<List<dynamic>> statuses() async {
+    try {
+      return await media.invokeMethod<List<dynamic>>('statuses') ?? [];
+    } on PlatformException catch (e) {
+      throw StateError(e.code);
+    } on MissingPluginException {
+      throw StateError('unsupported');
+    }
+  }
+
+  Future<String?> saveStatus(Json a) async {
+    try {
+      return await media.invokeMethod<String>('saveStatus', {
+        'path': a['path'],
+        'name': a['name'],
+        'kind': a['kind'],
+      });
+    } on PlatformException catch (e) {
+      throw StateError(e.code);
+    } on MissingPluginException {
+      throw StateError('unsupported');
+    }
+  }
+
+  Future<bool> requestAllFiles() async {
+    try {
+      return await media.invokeMethod<bool>('allFiles') ?? false;
+    } on PlatformException catch (e) {
+      throw StateError(e.code);
+    } on MissingPluginException {
+      throw StateError('unsupported');
+    }
+  }
+
   Future<dynamic> request(Json a) async {
     final method = a['method'];
     if (method != 'HEAD' && method != 'GET')

@@ -244,6 +244,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           await started;
           result = await transfers.restore();
           break;
+        case 'statuses':
+          result = await transfers.statuses();
+          break;
+        case 'saveStatus':
+          result = await transfers.saveStatus(a);
+          break;
+        case 'statusPermission':
+          result = await transfers.requestAllFiles();
+          break;
         case 'cleanTemp':
           result = await transfers.clean();
           break;

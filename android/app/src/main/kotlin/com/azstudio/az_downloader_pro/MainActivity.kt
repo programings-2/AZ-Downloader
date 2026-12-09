@@ -4,14 +4,21 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
+import android.util.Base64
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 
@@ -23,8 +30,10 @@ class MainActivity : FlutterActivity() {
     private val prefs by lazy { getSharedPreferences("az.incoming", MODE_PRIVATE) }
 
     private fun receive(i: Intent?) {
-        if (i?.action != Intent.ACTION_SEND || i.type != "text/plain") return
-        val url = Regex("https://[^\\s<>]+").find(i.getStringExtra(Intent.EXTRA_TEXT).orEmpty())?.value ?: return
+        if (i?.action != Intent.ACTION_SEND) return
+        if (!(i.type ?: "").startsWith("text/")) return
+        val url = Regex("https?://[^\\s<>\"']+")
+            .find(i.getStringExtra(Intent.EXTRA_TEXT).orEmpty())?.value ?: return
         prefs.edit().putString("url", url).apply()
         i.action = null
         bridge?.invokeMethod("incoming", null)
@@ -43,7 +52,16 @@ class MainActivity : FlutterActivity() {
         }
         media = MethodChannel(engine.dartExecutor.binaryMessenger, "az/media")
         media?.setMethodCallHandler { call, result ->
-            if (call.method == "save") save(call, result) else result.notImplemented()
+            when (call.method) {
+                "save" -> save(call, result)
+                "statuses" -> statuses(result)
+                "saveStatus" -> saveStatus(call, result)
+                "allFiles" -> {
+                    openAllFiles()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
         }
     }
 
@@ -154,7 +172,123 @@ class MainActivity : FlutterActivity() {
         return dst.absolutePath
     }
 
+    private fun hasStorageAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
+        else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun openAllFiles() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), REQUEST_READ)
+        }
+    }
+
+    private fun statusDirs(): List<File> {
+        val root = Environment.getExternalStorageDirectory()
+        return listOf(
+            File(root, "Android/media/com.whatsapp/WhatsApp/Media/.Statuses"),
+            File(root, "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses"),
+            File(root, "WhatsApp/Media/.Statuses"),
+            File(root, "WhatsApp Business/Media/.Statuses"),
+        ).filter { it.isDirectory }
+    }
+
+    private fun thumbOf(f: File, video: Boolean): String? = try {
+        val bmp = if (video) {
+            val mmr = MediaMetadataRetriever()
+            mmr.setDataSource(f.absolutePath)
+            mmr.getFrameAtTime(0)
+        } else {
+            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = 4 })
+        }
+        if (bmp == null) null
+        else {
+            val scale = 240f / maxOf(bmp.width, bmp.height).coerceAtLeast(1)
+            val small = if (scale < 1f)
+                Bitmap.createScaledBitmap(
+                    bmp,
+                    (bmp.width * scale).toInt().coerceAtLeast(1),
+                    (bmp.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                )
+            else bmp
+            val bos = ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 72, bos)
+            "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun collectStatuses(): List<Map<String, Any?>> {
+        val out = ArrayList<Map<String, Any?>>()
+        val exts = setOf("jpg", "jpeg", "png", "webp", "mp4")
+        for (dir in statusDirs()) {
+            val files = dir.listFiles() ?: continue
+            for (f in files) {
+                val ext = f.extension.lowercase()
+                if (!f.isFile || ext !in exts) continue
+                val video = ext == "mp4"
+                out.add(
+                    mapOf(
+                        "path" to f.absolutePath,
+                        "name" to f.name,
+                        "kind" to if (video) "video" else "image",
+                        "size" to f.length(),
+                        "time" to f.lastModified(),
+                        "thumb" to thumbOf(f, video),
+                    ),
+                )
+            }
+        }
+        out.sortByDescending { (it["time"] as Long) }
+        return if (out.size > 80) out.subList(0, 80) else out
+    }
+
+    private fun statuses(result: MethodChannel.Result) {
+        if (!hasStorageAccess()) {
+            result.error("permission", "storage access needed", null)
+            return
+        }
+        Thread {
+            try {
+                val list = collectStatuses()
+                runOnUiThread { result.success(list) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("storage", e.message ?: "failed", null) }
+            }
+        }.start()
+    }
+
+    private fun saveStatus(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path")
+        val name = call.argument<String>("name")
+        val kind = call.argument<String>("kind") ?: "image"
+        if (path == null || name == null) {
+            result.error("invalid", "missing path or name", null)
+            return
+        }
+        if (!hasStorageAccess()) {
+            result.error("permission", "storage access needed", null)
+            return
+        }
+        deliver(path, name, if (kind == "video") "video/mp4" else "image/jpeg", kind, result)
+    }
+
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receive(intent) }
 
-    private companion object { const val REQUEST_STORAGE = 41 }
+    private companion object {
+        const val REQUEST_STORAGE = 41
+        const val REQUEST_READ = 42
+    }
 }

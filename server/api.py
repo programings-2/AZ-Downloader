@@ -60,8 +60,23 @@ SNIFF_MAX = 1_500_000
 COOKIES = os.path.join(ROOT, "server", "cookies.txt")
 
 
+YOUTUBE_CLIENTS = [
+    "default",
+    "tv_embedded",
+    "android_music",
+    "android_vr",
+    "android",
+    "mweb",
+    "ios",
+    "tv",
+]
+
+
 def base_opts():
-    opts = {}
+    opts = {
+        "extractor_args": {"youtube": {"player_client": list(YOUTUBE_CLIENTS)}},
+        "extractor_retries": 2,
+    }
     if os.path.exists(COOKIES):
         opts["cookiefile"] = COOKIES
     return opts
@@ -323,6 +338,8 @@ class ResolveError(Exception):
 
 def classify_error(exc):
     text = str(exc).lower()
+    if "not a bot" in text or "confirm you" in text or "sign in to confirm" in text:
+        return "youtube"
     if any(k in text for k in ("drm", "widevine", "playready", "fairplay")):
         return "drm"
     if any(

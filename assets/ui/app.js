@@ -32,7 +32,12 @@ const state = {
   ...defaults,
   ...JSON.parse(localStorage.getItem("az-v1") || "{}"),
 };
-const save = () => localStorage.setItem("az-v1", JSON.stringify(state));
+state.statuses = state.statuses || { list: [], loading: false, error: "" };
+let statusPicked = new Set();
+const save = () => {
+  const { statuses, ...rest } = state;
+  localStorage.setItem("az-v1", JSON.stringify(rest));
+};
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
 const sections = [5, 13, 10, 14, 25],
   navIcons = ["House", "Globe", "Download", "Library", "Ellipsis"];
@@ -65,6 +70,7 @@ const titles = [
   ["المزيد", "More"],
   ["الأذونات", "Permissions"],
   ["تعذّر إكمال العملية", "Unable to continue"],
+  ["حالات واتساب", "WhatsApp statuses"],
 ];
 let page = 1,
   tab = 5,
@@ -238,6 +244,10 @@ const errors = {
     "الوصول مقيّد أو عطّل الناشر التنزيل.",
     "Access is restricted or the publisher disabled downloads.",
   ],
+  youtube: [
+    "يوتيوب يرفض الطلب من الخادم مؤقتًا (فحص البوتات). أعد المحاولة بعد دقيقة.",
+    "YouTube is temporarily blocking the server (bot check). Retry in a minute.",
+  ],
   login: [
     "هذا المحتوى يتطلب تسجيل الدخول أو حسابًا مدفوعًا، ولا يمكن جلبه دون كوكيز.",
     "This content requires a login or paid account and cannot be fetched without cookies.",
@@ -291,6 +301,8 @@ function switchTo(n) {
   page = n;
   render();
   scrollTo(0, 0);
+  if (n === 28 && AZ.native && !state.statuses.list.length && !state.statuses.loading)
+    loadStatuses().catch(() => {});
 }
 function back() {
   analysisToken++;
@@ -652,7 +664,9 @@ function jobCard(j) {
         : j.option.ext.toUpperCase();
   const busy = ["running", "queued", "held"].includes(j.status);
   return (
-    '<article class="glass jcard"><span class="jthumb">' +
+    '<article class="glass jcard" data-job="' +
+    esc(j.id) +
+    '"><span class="jthumb">' +
     (j.media.art
       ? '<img src="' + esc(j.media.art) + '" alt="">'
       : icon(kindIcon(j.option.kind))) +
@@ -671,13 +685,19 @@ function jobCard(j) {
     relTime(j.date) +
     "</div>" +
     (busy
-      ? '<div class="bar"><i style="width:' +
+      ? '<div class="bar"><i data-bar="' +
+        esc(j.id) +
+        '" style="width:' +
         progress +
-        '%"></i></div><div class="jmeta"><b class="num">' +
+        '%"></i></div><div class="jmeta"><b class="num" data-pct="' +
+        esc(j.id) +
+        '">' +
         progress +
-        "%</b>" +
+        '%</b><span data-speed="' +
+        esc(j.id) +
+        '">' +
         (j.speed ? " · " + bytes(j.speed) + "/s" : "") +
-        "</div>"
+        "</span></div>"
       : "") +
     '<div class="jactions">' +
     (j.status === "done"
@@ -1382,6 +1402,13 @@ function pageBody() {
             row("Link", url, t("إلغاء الربط", "Disconnect"), "unbindPost", url),
           )
           .join("") +
+        row(
+          "Image",
+          t("حالات واتساب", "WhatsApp statuses"),
+          t("احفظها قبل أن تختفي", "Save them before they expire"),
+          "nav",
+          28,
+        ) +
         row("Star", t("المفضلة", "Favorites"), "", "favorites") +
         [
           [20, "Clock"],
@@ -1428,6 +1455,8 @@ function pageBody() {
           ),
         )
       );
+    case 28:
+      return statusesPage();
     case 27:
       return (
         titleBlock(27) +
@@ -1610,6 +1639,142 @@ function changed() {
   )
     render();
 }
+function statusesPage() {
+  const s = state.statuses;
+  if (!AZ.native)
+    return (
+      titleBlock(28) +
+      empty(
+        "Info",
+        t("على التطبيق فقط", "App only"),
+        t(
+          "حفظ الحالات يحتاج تطبيق أندرويد للوصول إلى مجلد واتساب.",
+          "Saving statuses needs the Android app to reach the WhatsApp folder.",
+        ),
+      )
+    );
+  if (s.error === "permission")
+    return (
+      titleBlock(28) +
+      empty(
+        "Shield",
+        t("صلاحية الوصول للملفات", "File access needed"),
+        t(
+          "أندرويد يمنع قراءة مجلد الحالات دون صلاحية «الوصول إلى جميع الملفات».",
+          "Android blocks the statuses folder without “All files access”.",
+        ),
+      ) +
+      button(t("منح الصلاحية", "Grant access"), "statusPerm", "", "Shield")
+    );
+  if (s.loading)
+    return (
+      titleBlock(28) +
+      empty("RotateCcw", t("جاري القراءة", "Reading"), t("قد يأخذ ثانية.", "One second."))
+    );
+  if (!s.list.length)
+    return (
+      titleBlock(28) +
+      empty(
+        "Image",
+        t("لا توجد حالات", "No statuses"),
+        t(
+          "افتح واتساب وشاهد حالة ثم اضغط تحديث.",
+          "Open WhatsApp, view a status, then refresh.",
+        ),
+      ) +
+      button(t("تحديث", "Refresh"), "statuses", "", "RotateCcw")
+    );
+  return (
+    titleBlock(28) +
+    '<div class="wgrid">' +
+    s.list
+      .map(
+        (x) =>
+          '<button class="wcell' +
+          (statusPicked.has(x.path) ? " on" : "") +
+          '"' +
+          act("statusPick", x.path) +
+          ">" +
+          (x.thumb
+            ? '<img src="' + esc(x.thumb) + '" alt="">'
+            : '<span class="wfallback">' +
+              icon(x.kind === "video" ? "Video" : "Image") +
+              "</span>") +
+          (x.kind === "video" ? '<span class="wplay">' + icon("Play") + "</span>" : "") +
+          '<span class="wcheck">' +
+          (statusPicked.has(x.path) ? icon("Check") : "") +
+          "</span></button>",
+      )
+      .join("") +
+    "</div>" +
+    '<div class="wbar">' +
+    button(
+      t("حفظ المحدد (" + statusPicked.size + ")", "Save selected (" + statusPicked.size + ")"),
+      "statusSave",
+      "",
+      "Download",
+    ) +
+    button(t("حفظ الكل", "Save all"), "statusAll", "", "Download") +
+    "</div>"
+  );
+}
+async function loadStatuses() {
+  state.statuses = { list: [], loading: true, error: "" };
+  render();
+  try {
+    const list = await AZ.host("statuses");
+    state.statuses = { list: Array.isArray(list) ? list : [], loading: false, error: "" };
+    statusPicked = new Set();
+  } catch (e) {
+    state.statuses = {
+      list: [],
+      loading: false,
+      error: e.message === "permission" ? "permission" : "storage",
+    };
+  }
+  render();
+}
+async function saveStatuses(paths) {
+  const picked = state.statuses.list.filter((x) => paths.includes(x.path));
+  if (!picked.length) {
+    toast(t("اختر حالة أولًا", "Pick a status first"));
+    return;
+  }
+  let ok = 0;
+  for (const x of picked) {
+    const ext = (x.name.split(".").pop() || "jpg").toLowerCase();
+    const stamp = new Date(x.time || Date.now())
+      .toISOString()
+      .replace(/[-:T]/g, "")
+      .slice(0, 14);
+    try {
+      await AZ.host("saveStatus", {
+        path: x.path,
+        name: "WA-" + stamp + "." + ext,
+        kind: x.kind,
+      });
+      ok++;
+    } catch (e) {}
+  }
+  toast(
+    ok
+      ? t("تم حفظ " + ok + " في الاستوديو", "Saved " + ok + " to the gallery")
+      : msg("storage"),
+  );
+  if (ok) statusPicked = new Set();
+  render();
+}
+function paint(j) {
+  const bar = document.querySelector('[data-bar="' + j.id + '"]');
+  if (!bar) return false;
+  const p = Math.max(0, Math.min(100, Math.round(100 * (j.progress || 0))));
+  bar.style.width = p + "%";
+  const pct = document.querySelector('[data-pct="' + j.id + '"]');
+  if (pct) pct.textContent = p + "%";
+  const speed = document.querySelector('[data-speed="' + j.id + '"]');
+  if (speed) speed.textContent = j.speed ? " · " + bytes(j.speed) + "/s" : "";
+  return true;
+}
 function finishJob(j, ok, error = "network") {
   if (j.status === "done") return;
   j.status = ok ? "done" : "failed";
@@ -1732,7 +1897,7 @@ window.azProgress = (id, status, p, size, speed, reason, saved) => {
   if (status === "complete") finishJob(j, true);
   else if (["failed", "notFound", "canceled"].includes(status))
     finishJob(j, false, reason || "network");
-  else changed();
+  else if (!paint(j)) changed();
 };
 window.azShared = (url) => {
   if (typeof url === "string" && url.trim()) {
@@ -1782,6 +1947,23 @@ async function handle(a, v) {
   switch (a) {
     case "nav":
       switchTo(+v);
+      return;
+    case "statuses":
+      await loadStatuses();
+      return;
+    case "statusPerm":
+      await AZ.host("statusPermission");
+      await loadStatuses();
+      return;
+    case "statusPick":
+      statusPicked.has(v) ? statusPicked.delete(v) : statusPicked.add(v);
+      render();
+      return;
+    case "statusSave":
+      await saveStatuses([...statusPicked]);
+      return;
+    case "statusAll":
+      await saveStatuses(state.statuses.list.map((x) => x.path));
       return;
     case "back":
       back();
@@ -2258,5 +2440,19 @@ async function boot() {
     const shared = await AZ.host("ready");
     if (shared) window.azShared(shared);
   }
+}
+const viewport = window.visualViewport;
+if (viewport) {
+  let full = viewport.height;
+  const sync = () => {
+    if (viewport.height > full) full = viewport.height;
+    const typing = full - viewport.height > 120;
+    document.documentElement.classList.toggle("kb", typing);
+    const el = document.activeElement;
+    if (typing && el && el.tagName === "INPUT")
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  viewport.addEventListener("resize", sync);
+  viewport.addEventListener("scroll", sync);
 }
 boot().catch(() => toast(msg("storage")));

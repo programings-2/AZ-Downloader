@@ -860,3 +860,85 @@ dialog h2 {
   color: var(--red);
   border-color: var(--red);
 }
+
+html.kb .nav,
+html.kb #toast {
+  display: none;
+}
+html.kb .shell {
+  min-height: auto;
+  padding-bottom: 12px;
+}
+input,
+textarea {
+  scroll-margin: 90px;
+}
+.wgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 10px 0 76px;
+}
+.wcell {
+  position: relative;
+  aspect-ratio: 9 / 14;
+  border-radius: 14px;
+  overflow: hidden;
+  padding: 0;
+  background: var(--edge);
+  border: 2px solid transparent;
+}
+.wcell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wcell.on {
+  border-color: var(--a);
+}
+.wfallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  opacity: 0.5;
+}
+.wplay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  filter: drop-shadow(0 2px 6px #0008);
+}
+.wcheck {
+  position: absolute;
+  top: 5px;
+  inset-inline-end: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #0006;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wcell.on .wcheck {
+  background: var(--a);
+}
+.wbar {
+  position: fixed;
+  bottom: max(7px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(96%, 600px);
+  display: flex;
+  gap: 8px;
+  z-index: 4;
+}
+.wbar button {
+  flex: 1;
+}
