@@ -64,3 +64,11 @@ The UI propagates the server verdict: `remote()` in core.js stores `lastVerdict`
 
 Deployed backend: https://az-downloader-api.onrender.com (Render blueprint `render.yaml`, service `az-downloader-api`).
 GitHub repo is SHA-256, so GitHub Actions checkout fails there — workflows are disabled; Render builds on push instead.
+
+## Watermark handling (0.6.1+)
+
+`is_clean(fmt)` flags yt-dlp formats as watermarked when `format_note` contains `watermark`,
+the id starts with `download`/`wm_`, or `preference <= -2` (yt-dlp's own signal for TikTok `download_addr`).
+`pick_formats()` selects from the clean pool first, marks every option with `clean: true|false`,
+and adds a watermarked H.264 alternative only when the clean pick is HEVC. The UI preselects the first clean
+option (`cleanIndex`), tags each quality, and warns on the confirm sheet when no clean variant exists.
