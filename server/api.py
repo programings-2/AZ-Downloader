@@ -134,6 +134,16 @@ def base_opts():
     return opts
 
 
+MAX_MEMORY = 1500
+
+
+def trim_memory():
+    with GUARD:
+        for store in (TOKENS, RESOLVED, LOCKS):
+            while len(store) > MAX_MEMORY:
+                store.pop(next(iter(store)))
+
+
 def token_for(entry):
     key = entry.get("url") or f"{entry.get('page', '')}|{entry.get('format_id', '')}"
     digest = hashlib.sha256(key.encode()).hexdigest()[:24]
@@ -653,6 +663,7 @@ def resolve(raw):
     if not items:
         raise ResolveError(code)
     RESOLVED[raw] = (now, items)
+    trim_memory()
     return items
 
 
@@ -871,11 +882,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not head_bytes or head_bytes.startswith(b"#EXTM3U"):
             up.close()
             raise ValueError("manifest")
-        self.send_response(206 if rng and up.status == 200 else up.status)
+        status = up.status
+        length = up.headers.get("Content-Length")
+        if rng and status == 200:
+            # The upstream ignored the range. Claiming 206 here would hand the
+            # client a partial answer with a full body, which corrupts resumes.
+            rng = None
+            extra.pop("Range", None)
+        self.send_response(status)
         self.send_header("Content-Type", up.headers.get("Content-Type") or ctype)
-        for header in ("Content-Length", "Content-Range"):
-            if up.headers.get(header):
-                self.send_header(header, up.headers[header])
+        if length:
+            self.send_header("Content-Length", length)
+        else:
+            # No length from upstream: the body ends when the socket closes.
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        if up.headers.get("Content-Range"):
+            self.send_header("Content-Range", up.headers["Content-Range"])
         self.send_header("Accept-Ranges", "bytes")
         self.cors()
         self.end_headers()

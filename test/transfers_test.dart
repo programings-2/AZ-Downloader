@@ -62,7 +62,9 @@ void main() {
     });
     expect(completed, 2);
     expect(await File('${file.path}.part').exists(), false);
-    expect((await file.parent.list().toList()).length, 1);
+    final visible = (await file.parent.list().toList())
+        .where((e) => !e.uri.pathSegments.last.startsWith('.'));
+    expect(visible.length, 1, reason: 'only the media file, no copy');
   });
   test('denies an unrecognized format or invalid storage identifier', () async {
     await expectLater(

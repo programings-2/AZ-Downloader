@@ -98,6 +98,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               : 'mp4';
           final expected = sizes.remove(event.task.taskId) ?? 0;
           if (!await intact(event.task.taskId, ext, expected)) {
+            try {
+              await transfers.downloader.database
+                  .deleteRecordWithId(event.task.taskId);
+            } catch (_) {}
             await emit(event.task.taskId, ['failed', 0, 0, 0, 'network', '']);
             return;
           }

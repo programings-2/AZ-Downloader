@@ -1,30 +1,29 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
-import 'package:az_downloader_pro/main.dart';
+import 'package:az_downloader_pro/transfers.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('webUri accepts https and rejects anything else', () {
+    expect(webUri('https://example.com/a.mp4').host, 'example.com');
+    expect(() => webUri('http://example.com/a.mp4'), throwsFormatException);
+    expect(() => webUri('https://user:pass@example.com/a.mp4'),
+        throwsFormatException);
+    expect(() => webUri('not a url'), throwsFormatException);
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('every shipped extension maps to a known media kind', () {
+    for (final ext in Transfers.extensions) {
+      expect(Transfers.mimeTypes.containsKey(ext), isTrue,
+          reason: '$ext has no mime type');
+      expect(
+        Transfers.kindOf(ext),
+        isNot('file'),
+        reason: '$ext would be published to Downloads instead of media',
+      );
+    }
+    expect(Transfers.kindOf('mp4'), 'video');
+    expect(Transfers.kindOf('m4a'), 'audio');
+    expect(Transfers.kindOf('webp'), 'image');
+    expect(Transfers.kindOf('mkv'), 'video');
   });
 }

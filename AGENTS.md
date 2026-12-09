@@ -180,3 +180,18 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
 - `AZ.warm()` pings `/api/health` at boot and on resume, so the free-tier server is awake before the
   first analysis instead of adding 30-60 s to it.
 - Defaults: `parallel` 3, `retries` 2.
+
+## 0.9.5: audit fixes
+
+- `/api/stream` no longer answers `206` when the upstream ignored the `Range` header (it returned the
+  full body under a partial status, which corrupts resumed downloads), and it sends `Connection: close`
+  when the upstream has no `Content-Length` instead of leaving the client waiting on a keep-alive socket.
+- `TOKENS` / `RESOLVED` / `LOCKS` are capped at 1500 entries (`trim_memory`) so a long-lived free
+  instance does not grow without bound.
+- A download that fails `intact()` also drops its database record, otherwise `restore()` reports a
+  deleted file as complete after a restart.
+- `test/widget_test.dart` was the Flutter counter template (`MyApp` does not exist) and `flutter test`
+  could not run; it now covers `webUri` and the extension→kind map. `test/transfers_test.dart` counted
+  the hidden `.index.json` as a duplicate media file; it now ignores dotfiles, matching `restore()`.
+- `flutter_lints` is declared, `web` is declared, `curly_braces_in_flow_control_structures` is off, so
+  `flutter analyze` is clean.

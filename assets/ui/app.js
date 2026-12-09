@@ -38,7 +38,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.4";
+const VERSION = "0.9.5";
 const sections = [5, 13, 10, 28, 25],
   navIcons = ["House", "Globe", "Download", "Camera", "Ellipsis"],
   navLabels = { 28: ["الحالات", "Statuses"] };
