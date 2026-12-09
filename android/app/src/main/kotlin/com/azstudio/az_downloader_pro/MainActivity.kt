@@ -64,10 +64,7 @@ class MainActivity : FlutterActivity() {
                     result.success(watchers.size)
                 }
                 "saveStatus" -> saveStatus(call, result)
-                "allFiles" -> {
-                    openAllFiles()
-                    result.success(true)
-                }
+                "allFiles" -> result.success(openAllFiles())
                 else -> result.notImplemented()
             }
         }
@@ -117,6 +114,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_READ) {
+            notifyStatuses()
+            return
+        }
         if (requestCode != REQUEST_STORAGE) return
         val result = pendingResult
         val call = pendingCall
@@ -195,22 +196,30 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
         else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
-    private fun openAllFiles() {
+    private fun openAllFiles(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val direct = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName"),
+            )
             try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:$packageName"),
-                    ),
-                )
-            } catch (e: Exception) {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                startActivity(direct)
+                return true
+            } catch (_: Exception) {
             }
-        } else {
-            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), REQUEST_READ)
+            return try {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
+        requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), REQUEST_READ)
+        return true
     }
+
+    private fun accessMode() =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "allfiles" else "storage"
 
     private data class StatusSource(val app: String, val dir: File)
 
@@ -399,6 +408,8 @@ class MainActivity : FlutterActivity() {
                     }
                 val payload = mapOf(
                     "access" to hasStorageAccess(),
+                    "sdk" to Build.VERSION.SDK_INT,
+                    "mode" to accessMode(),
                     "sources" to counts.map { mapOf("app" to it.key, "count" to it.value) },
                     "dirs" to dirs,
                     "watching" to watchers.isNotEmpty(),

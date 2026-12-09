@@ -148,3 +148,9 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
 - `switchTo(28)` starts `pollStatuses()` — a 3 s interval (`unref`'d for Node tests) that covers devices where `FileObserver` stays silent. `window.azResume` refreshes when the app returns from WhatsApp or the All-files-access screen.
 - Status dirs are discovered by scanning `Android/media/<pkg>/<app>/Media/.Statuses` on every volume under `/storage` (primary + SD card), with the known WhatsApp / Business / legacy paths as fallback.
 - Empty states show the three steps plus "المجلدات التي نفحصها"; the ready state stays clean and only carries the "مباشر" badge.
+
+## 0.9.3: permission hardening
+
+- `openAllFiles()` returns `false` when neither settings intent resolves, and JS toasts the manual path (`Settings → Apps → AZ Downloader`) instead of pretending it worked.
+- `onRequestPermissionsResult` now reacts to `REQUEST_READ` (API ≤ 29) by firing `notifyStatuses()`, so the page reloads the moment the dialog is answered.
+- `statusInfo` reports `sdk` and `mode` (`allfiles` ≥ API 30, `storage` below); the diagnostics block prints them next to the folder list, and each folder is labelled found / unreadable / N files.

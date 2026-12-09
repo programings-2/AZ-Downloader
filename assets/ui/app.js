@@ -38,7 +38,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.2";
+const VERSION = "0.9.3";
 const sections = [5, 13, 10, 28, 25],
   navIcons = ["House", "Globe", "Download", "Camera", "Ellipsis"],
   navLabels = { 28: ["الحالات", "Statuses"] };
@@ -1631,13 +1631,27 @@ function statusDirsBlock(info, appName) {
     '<div class="section"><h2>' +
     t("المجلدات التي نفحصها", "Folders we check") +
     "</h2></div>" +
+    (info.sdk
+      ? row(
+          "Smartphone",
+          t("أندرويد " + info.sdk, "Android " + info.sdk),
+          info.mode === "allfiles"
+            ? t("الصلاحية: الوصول إلى جميع الملفات", "Access: all files")
+            : t("الصلاحية: قراءة التخزين", "Access: storage read"),
+        )
+      : "") +
     dirs
       .map((d) =>
         row(
           d.exists ? "FolderOpen" : "Folder",
-          appName(d.app) + (d.exists ? "" : " — " + t("غير موجود", "not found")),
+          appName(d.app),
           d.path.replace(/^\/storage\/emulated\/0\//, "") +
-            (d.exists ? " · " + d.count + t(" ملف", " files") : ""),
+            " · " +
+            (!d.exists
+              ? t("غير موجود", "not found")
+              : !d.readable
+                ? t("غير مقروء — الصلاحية ناقصة", "not readable — access missing")
+                : d.count + t(" ملف", " files")),
         ),
       )
       .join("")
@@ -1669,8 +1683,8 @@ function statusesPage() {
       "Shield",
       t("غير جاهز: الصلاحية ناقصة", "Not ready: access missing"),
       t(
-        "أندرويد يمنع قراءة مجلد الحالات دون صلاحية «الوصول إلى جميع الملفات».",
-        "Android blocks the statuses folder without “All files access”.",
+        "أندرويد يمنع قراءة مجلد الحالات دون «الوصول إلى جميع الملفات»: الإعدادات ← التطبيقات ← AZ Downloader.",
+        "Android blocks the statuses folder without “All files access”: Settings → Apps → AZ Downloader.",
       ),
       button(t("منح الصلاحية", "Grant access"), "statusPerm", "", "Shield", "secondary"),
     );
@@ -2092,10 +2106,21 @@ async function handle(a, v) {
     case "statuses":
       await loadStatuses();
       return;
-    case "statusPerm":
-      await AZ.host("statusPermission");
+    case "statusPerm": {
+      let opened = true;
+      try {
+        opened = await AZ.host("statusPermission");
+      } catch (e) {
+        opened = false;
+      }
+      toast(
+        opened
+          ? t("فعّل «الوصول إلى جميع الملفات» ثم ارجع", "Turn on “All files access”, then come back")
+          : t("افتح الإعدادات ← التطبيقات ← AZ Downloader", "Open Settings → Apps → AZ Downloader"),
+      );
       await loadStatuses();
       return;
+    }
     case "statusPick":
       statusPicked.has(v) ? statusPicked.delete(v) : statusPicked.add(v);
       render();

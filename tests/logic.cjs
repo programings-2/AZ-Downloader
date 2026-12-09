@@ -228,6 +228,8 @@ run("AZ.blob=disk");
   const info = {
     access: true,
     watching: true,
+    sdk: 34,
+    mode: "allfiles",
     sources: [{ app: "whatsapp", count: 2 }],
     dirs: [
       {
@@ -275,6 +277,8 @@ run("AZ.blob=disk");
   assert.ok(empty.includes("كيف ينزل الحفظ"), "steps explain the flow when empty");
   assert.ok(empty.includes("المجلدات التي نفحصها"), "diagnostics list renders when empty");
   assert.ok(empty.includes("Android/media/com.whatsapp/WhatsApp/Media/.Statuses"), "diagnostics names the folder");
+  assert.ok(empty.includes("أندرويد 34"), "diagnostics reports the Android level");
+  assert.ok(empty.includes("الوصول إلى جميع الملفات"), "diagnostics reports the access model");
   run("AZ.native = false; page = 28; state.statuses = { list: [], info: null, loading: false, error: '' }; render();");
   assert.ok(
     nodesFor("#app").innerHTML.includes("المتابعة من التطبيق فقط"),
