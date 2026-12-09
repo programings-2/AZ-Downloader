@@ -89,3 +89,17 @@ After each completed task the Dart side calls `MethodChannel('az/media').save` w
 (API 29+, `IS_PENDING` handshake) or copies to `getExternalStoragePublicDirectory()` and runs `MediaScannerConnection.scanFile` (API ≤28,
 one-time `WRITE_EXTERNAL_STORAGE` request). Display names come from `AZ/.index.json`, written by `Transfers.enqueue`.
 The private copy is kept for in-app playback/sharing, so a download uses twice its size on disk.
+
+## 0.8.0: UI stability, share intake, statuses, YouTube blocking
+
+- `app.js` paints progress in place: each job card carries `data-job="<id>"` and `renderProgress()` patches
+  `style.width`/`textContent` instead of re-rendering the list. Never reintroduce full re-render per progress event.
+- The bottom nav (`#nav`) and `#toast` are hidden while `html.kb` is set (visualViewport shrinks >120px),
+  so the keyboard cannot push them over the form.
+- `MainActivity` forwards `ACTION_SEND` `text/*` to the WebView via `MethodChannel('az/incoming')`; Dart pulls the
+  URL from prefs (`take()`) and calls `window.azShared(url)`.
+- WhatsApp statuses: `Transfers.statuses()` scans `Android/media/com.whatsapp{,.w4b}/WhatsApp/Media/.Statuses`
+  and `Transfers.saveStatus()` publishes a copy through the same MediaStore path as downloads.
+- YouTube: YouTube blocks datacenter IPs (Render included) for every player client, so `YT_COOKIES`
+  (cookie jar text) or `YT_PROXY` must be set on the host; `server/cookies.txt` is the file fallback.
+  `YOUTUBE_CLIENTS` is tried in order by one `yt-dlp` call, so a blocked IP still yields `{"error": "youtube"}`.
