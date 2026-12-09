@@ -282,6 +282,7 @@ run("AZ.blob=disk");
   assert.ok(empty.includes("Android/media/com.whatsapp/WhatsApp/Media/.Statuses"), "diagnostics names the folder");
   assert.ok(empty.includes("أندرويد 34"), "diagnostics reports the Android level");
   assert.ok(empty.includes("الوصول إلى جميع الملفات"), "diagnostics reports the access model");
+  assert.ok(empty.includes("انسخ تقرير الفحص"), "diagnostics can be copied off the device");
   run("AZ.native = true; state.jobs = []; createJob({ title: 'clip', source: 's', options: [{ url: 'https://fixture.test/coast.mp4', ext: 'mp4', kind: 'video', size: 1, clean: null }] }, 0, true);");
   const jobId = run("state.jobs[0].id");
   run(
