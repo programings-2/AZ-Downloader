@@ -275,7 +275,15 @@ run("AZ.blob=disk");
   assert.ok(empty.includes("كيف ينزل الحفظ"), "steps explain the flow when empty");
   assert.ok(empty.includes("المجلدات التي نفحصها"), "diagnostics list renders when empty");
   assert.ok(empty.includes("Android/media/com.whatsapp/WhatsApp/Media/.Statuses"), "diagnostics names the folder");
-  run("AZ.native = false; state.statuses = { list: [], info: null, loading: false, error: '' };");
+  run("AZ.native = false; page = 28; state.statuses = { list: [], info: null, loading: false, error: '' }; render();");
+  assert.ok(
+    nodesFor("#app").innerHTML.includes("المتابعة من التطبيق فقط"),
+    "web build explains that statuses need the app",
+  );
+  assert.ok(
+    !nodesFor("#app").innerHTML.includes("المجلدات التي نفحصها"),
+    "web build shows no native folder diagnostics",
+  );
   console.log(
     "PASS 56 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, statuses verdicts, live refresh and folder diagnostics (" +
       requests +
