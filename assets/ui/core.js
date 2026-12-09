@@ -244,7 +244,12 @@ const AZ = (() => {
               height: Number(option.height) || 0,
               kind: option.kind || "video",
               size: Number(option.size) || 0,
-              clean: option.clean === true ? true : null,
+              clean:
+                option.clean === true
+                  ? true
+                  : option.clean === false
+                    ? false
+                    : null,
             })),
         }))
         .filter((item) => item.options.length);

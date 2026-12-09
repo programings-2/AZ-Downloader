@@ -187,6 +187,10 @@ const bytes = (b) =>
       ? Math.ceil(b / 1024) + " KB"
       : (b / 1048576).toFixed(1) + " MB";
 const nameOf = (m) => (state.lang === "en" && m.titleEn ? m.titleEn : m.title);
+const cleanIndex = (m) => {
+  const i = m.options.findIndex((o) => o.clean === true);
+  return i < 0 ? 0 : i;
+};
 const optLabel = (o) =>
   o.kind === "audio"
     ? t("صوت فقط", "Audio only")
@@ -528,6 +532,7 @@ function mediaPage() {
             esc(optLabel(x)) +
             " · " +
             esc(x.ext.toUpperCase()) +
+            esc(wmTag(x)) +
             "</b><small>" +
             bytes(x.size) +
             "</small></button>",
@@ -564,12 +569,34 @@ function mediaPage() {
     button(t("إلغاء", "Cancel"), "nav", 5, "", "link")
   );
 }
+const wmTag = (o) =>
+  o.clean === true
+    ? t(" · بلا علامة", " · no watermark")
+    : o.clean === false
+      ? t(" · بعلامة مائية", " · watermarked")
+      : "";
 function water(o) {
+  if (o.clean === true)
+    return row(
+      "ShieldCheck",
+      t("نسخة نظيفة بلا علامة مائية", "Clean version, no watermark"),
+      t(
+        "الملف كما نشره المصدر دون علامة التطبيق أو اسم الحساب.",
+        "The file exactly as published, without app or account watermark.",
+      ),
+    );
+  if (o.clean === false)
+    return row(
+      "TriangleAlert",
+      t("النسخة المتاحة تحمل علامة مائية", "Available version is watermarked"),
+      t(
+        "لم يوفّر المصدر نسخة نظيفة لهذا الرابط.",
+        "The source offers no watermark-free version for this link.",
+      ),
+    );
   return row(
     "ShieldCheck",
-    o.clean === true
-      ? t("بلا علامة مائية حسب المصدر", "Watermark-free per source")
-      : t("حالة العلامة غير مؤكدة", "Watermark status unknown"),
+    t("حالة العلامة غير مؤكدة", "Watermark status unknown"),
     t(
       "يُحفظ الملف كما أتاحه المصدر.",
       "Saved exactly as supplied by the source.",
@@ -1531,7 +1558,7 @@ async function analyze(raw) {
     if (token !== analysisToken || page !== 6) return;
     items = found;
     item = found[0];
-    variant = 0;
+    variant = cleanIndex(item);
     state.history = [input, ...state.history.filter((x) => x !== input)].slice(
       0,
       150,
@@ -1812,7 +1839,7 @@ async function handle(a, v) {
     case "pickItem":
       previewActive = false;
       item = items[+v];
-      variant = 0;
+      variant = cleanIndex(item);
       break;
     case "quality":
       variant = +v;

@@ -126,6 +126,19 @@ def codec_rank(fmt):
     return 1
 
 
+def is_clean(fmt):
+    note = str(fmt.get("format_note") or "").lower()
+    fid = str(fmt.get("format_id") or "").lower()
+    pref = fmt.get("preference")
+    if "watermark" in note or "watermarked" in note:
+        return False
+    if fid.startswith(("download", "wm_", "watermark")):
+        return False
+    if isinstance(pref, (int, float)) and pref <= -2:
+        return False
+    return True
+
+
 def guess_height(fmt, info):
     height = int(fmt.get("height") or info.get("height") or 0)
     if height:
@@ -152,23 +165,43 @@ def pick_formats(info, name, page):
     progressive = [
         f for f in formats if is_video(f) and f.get("acodec") != "none" and usable(f)
     ]
-    pool = progressive or [f for f in formats if is_video(f) and usable(f)]
+    full = progressive or [f for f in formats if is_video(f) and usable(f)]
+    clean = [f for f in full if is_clean(f)]
+    watermarked = [f for f in full if not is_clean(f)]
+    pool = clean or full
     compatible = [f for f in pool if codec_rank(f) == 0]
     pool = compatible or pool
-    best = {}
-    for fmt in pool:
-        height = guess_height(fmt, info)
-        current = best.get(height)
-        if current is None:
-            best[height] = fmt
-        elif (codec_rank(fmt), -(fmt.get("tbr") or 0)) < (
-            codec_rank(current),
-            -(current.get("tbr") or 0),
-        ):
-            best[height] = fmt
+    def best_by_height(cands):
+        table = {}
+        for fmt in cands:
+            height = guess_height(fmt, info)
+            current = table.get(height)
+            if current is None:
+                table[height] = fmt
+            elif (
+                codec_rank(fmt),
+                -(fmt.get("preference") or 0),
+                -(fmt.get("tbr") or 0),
+            ) < (
+                codec_rank(current),
+                -(current.get("preference") or 0),
+                -(current.get("tbr") or 0),
+            ):
+                table[height] = fmt
+        return table
+
+    best = best_by_height(pool)
+    fallback = {}
+    if clean and watermarked:
+        fallback = best_by_height([f for f in watermarked if codec_rank(f) == 0])
+    picks = []
+    for height, fmt in best.items():
+        picks.append((height, fmt))
+        if height in fallback and codec_rank(fmt) != 0:
+            picks.append((height, fallback[height]))
+    picks.sort(key=lambda p: (-p[0], 0 if is_clean(p[1]) else 1))
     options = []
-    for height in sorted(best, reverse=True)[:5]:
-        fmt = best[height]
+    for height, fmt in picks[:5]:
         ext = (fmt.get("ext") or "mp4").lower()
         merge = fmt.get("acodec") == "none"
         entry = {
@@ -191,7 +224,7 @@ def pick_formats(info, name, page):
                 "height": height,
                 "kind": "video",
                 "size": entry["size"],
-                "clean": None,
+                "clean": is_clean(fmt),
             }
         )
     audio = [
@@ -223,7 +256,7 @@ def pick_formats(info, name, page):
                 "height": 0,
                 "kind": "audio",
                 "size": entry["size"],
-                "clean": None,
+                "clean": True,
             }
         )
     return options
@@ -260,7 +293,7 @@ def item_from(info, name, page):
                 "height": int(info.get("height") or 0),
                 "kind": "audio" if ext in AUDIO_EXT else "video",
                 "size": entry["size"],
-                "clean": None,
+                "clean": True,
             }
         ]
     if not item["options"] and info.get("url") and ext in IMAGE_EXT:
@@ -275,7 +308,7 @@ def item_from(info, name, page):
                 "height": 0,
                 "kind": "image",
                 "size": 0,
-                "clean": None,
+                "clean": True,
             }
         ]
     return item
@@ -382,7 +415,7 @@ def direct_item(url, meta):
                 "height": 0,
                 "kind": meta["kind"],
                 "size": entry["size"],
-                "clean": None,
+                "clean": True,
             }
         ],
     }
