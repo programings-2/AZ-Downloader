@@ -20,7 +20,6 @@ const defaults = {
   history: [],
   folders: ["AZ Downloads"],
   folder: "AZ Downloads",
-  notices: [],
   notify: true,
   parallel: 2,
   retries: 1,
@@ -39,6 +38,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
+const VERSION = "0.9.0";
 const sections = [5, 13, 10, 14, 25],
   navIcons = ["House", "Globe", "Download", "Library", "Ellipsis"];
 const titles = [
@@ -101,7 +101,7 @@ let page = 1,
   toastTimer,
   active = new Map(),
   gallery = false;
-const title = (n) => t(...titles[n]),
+const title = (n) => (titles[n] ? t(...titles[n]) : ""),
   icon = (n) =>
     '<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
     (icons[n] || icons.File) +
@@ -138,7 +138,8 @@ const row = (ic, name, sub, a = "", v = "", end = "") =>
   "</b>" +
   (sub ? "<br><small>" + esc(sub) + "</small>" : "") +
   '</span><span class="end">' +
-  (end || (a ? icon(state.lang === "ar" ? "ChevronLeft" : "ArrowRight") : "")) +
+  (end ||
+    (a === "nav" ? icon(state.lang === "ar" ? "ChevronLeft" : "ArrowRight") : "")) +
   "</span></" +
   (a ? "button" : "div") +
   ">";
@@ -386,14 +387,6 @@ function home() {
     '<div class="grid">' +
     tile("Share2", t("من مواقع التواصل", "Social sources"), "sources") +
     tile("Globe", t("من موقع ويب", "From the web"), "nav", 13) +
-    '</div><div class="section"><h2>' +
-    t("المصادر المدعومة", "Supported sources") +
-    "</h2>" +
-    button(t("عرض الكل", "View all"), "sources", "", "", "link") +
-    '</div><div class="chips">' +
-    ["PeerTube", "Mastodon", "HTTPS"]
-      .map((s) => chip(s, "sources", s, false))
-      .join("") +
     '</div><div class="grid">' +
     tile("Layers", title(12), "nav", 12) +
     tile("CirclePlay", t("تجربة ملف محلي", "Try a sample"), "sample", "coast") +
@@ -763,11 +756,7 @@ function downloads() {
     .filter(([, list]) => list.length)
     .map(
       ([head, list]) =>
-        '<div class="grouphead">' +
-        esc(head) +
-        " · " +
-        list.length +
-        "</div>" +
+        '<div class="grouphead">' + esc(head) + "</div>" +
         list.map(jobCard).join(""),
     )
     .join("");
@@ -803,22 +792,15 @@ function downloads() {
     "<span>" +
     esc(t("المساحة المستخدمة", "Storage used")) +
     "</span><b>" +
-    bytes(used) +
+    (used ? bytes(used) : "0 MB") +
     "</b></div>" +
     field("jobSearch", jobQuery, t("بحث في التنزيلات", "Search downloads")) +
-    '<div class="chips">' +
+    '<div class="chips scroll">' +
     ["all", "running", "queued", "done", "failed"]
-      .map((k) =>
-        chip(
-          st(k) + " · " + all.filter((j) => jobMatch(j, k)).length,
-          "filterJob",
-          k,
-          jobFilter === k,
-        ),
-      )
+      .map((k) => chip(st(k), "filterJob", k, jobFilter === k))
       .join("") +
     "</div>" +
-    '<div class="section">' +
+    '<div class="chips scroll">' +
     chip(t("الأحدث", "Newest"), "jobSort", "new", jobSort === "new") +
     chip(t("الأقدم", "Oldest"), "jobSort", "old", jobSort === "old") +
     chip(t("الأكبر", "Largest"), "jobSort", "size", jobSort === "size") +
@@ -832,23 +814,27 @@ function downloads() {
           "Add a link from Home or Browser.",
         ),
       )) +
-    (done.length
-      ? button(
-          t("مسح المكتملة", "Clear completed"),
-          "clearDone",
-          "",
-          "Trash2",
-          "link",
-        )
-      : "") +
-    (failed.length
-      ? button(
-          t("إعادة محاولة الفاشلة", "Retry failed"),
-          "retryFailed",
-          "",
-          "RotateCcw",
-          "link",
-        )
+    (done.length || failed.length
+      ? '<div class="actions">' +
+        (done.length
+          ? button(
+              t("مسح المكتملة", "Clear completed"),
+              "clearDone",
+              "",
+              "Trash2",
+              "link",
+            )
+          : "") +
+        (failed.length
+          ? button(
+              t("إعادة محاولة الفاشلة", "Retry failed"),
+              "retryFailed",
+              "",
+              "RotateCcw",
+              "link",
+            )
+          : "") +
+        "</div>"
       : "") +
     button(title(12), "nav", 12, "Layers", "secondary")
   );
@@ -886,7 +872,7 @@ function library() {
         ),
       )
       .join("") +
-    '</div><div class="section">' +
+    '</div><div class="actions">' +
     button(
       sort === "new"
         ? t("الأحدث أولًا", "Newest first")
@@ -1151,8 +1137,16 @@ function player() {
   );
 }
 function settings() {
+  const on = (v) => (v ? t("مفعّل", "On") : t("متوقف", "Off"));
   return (
-    titleBlock(22) +
+    titleBlock(
+      22,
+      t(
+        "المظهر والتنزيل والتخزين في صفحة واحدة.",
+        "Appearance, downloads and storage in one page.",
+      ),
+    ) +
+    '<div class="section"><h2>' + t("عام", "General") + "</h2></div>" +
     (AZ.native
       ? row(
           "Camera",
@@ -1179,15 +1173,56 @@ function settings() {
       state.folder,
       "chooseFolder",
     ) +
-    row("Download", title(10), "", "nav", 10) +
     row(
       "Bell",
       t("تنبيهات داخل التطبيق", "In-app alerts"),
       state.notify ? t("مفعّلة", "Enabled") : t("متوقفة", "Off"),
       "notify",
     ) +
-    row("SlidersHorizontal", title(23), "", "nav", 23) +
-    row("Shield", title(26), "", "nav", 26) +
+    '<div class="section"><h2>' + t("التنزيل", "Downloads") + "</h2></div>" +
+    row(
+      "Layers",
+      t("التنزيلات المتزامنة", "Concurrent downloads"),
+      String(state.parallel),
+      "parallel",
+    ) +
+    row(
+      "RotateCcw",
+      t("محاولات إعادة التنزيل", "Retry attempts"),
+      String(state.retries),
+      "retries",
+    ) +
+    row(
+      "ShieldCheck",
+      t("نسخ بلا علامة فقط", "Watermark-free only"),
+      on(state.clean),
+      "clean",
+    ) +
+    row(
+      "Wifi",
+      t("Wi-Fi فقط للمهام الأصلية", "Wi-Fi only for native tasks"),
+      on(state.wifi),
+      "wifi",
+    ) +
+    row(
+      "FileText",
+      t("إضافة التاريخ إلى الأسماء", "Date-prefixed names"),
+      on(state.dateNames),
+      "dateNames",
+    ) +
+    (AZ.native
+      ? row(
+          "Trash2",
+          t("تنظيف الملفات المؤقتة", "Clean temporary files"),
+          t(
+            "الأجزاء المتروكة للعينات المحلية",
+            "Abandoned local sample fragments",
+          ),
+          "cleanTemp",
+        )
+      : "") +
+    '<div class="section"><h2>' + t("التطبيق", "App") + "</h2></div>" +
+    row("Download", title(10), "", "nav", 10) +
     row("Info", title(24), "", "nav", 24)
   );
 }
@@ -1281,86 +1316,13 @@ function pageBody() {
           )
           .join("") || empty("Clock", t("السجل فارغ", "History is empty"), ""))
       );
-    case 21:
-      return (
-        titleBlock(21) +
-        (state.notices
-          .map((n) =>
-            row(
-              n.ok ? "CircleCheck" : "TriangleAlert",
-              n.name,
-              n.ok ? st("done") : msg(n.error),
-              "task",
-              n.id,
-            ),
-          )
-          .join("") ||
-          empty(
-            "Bell",
-            t("لا توجد إشعارات", "No notifications"),
-            t("ستظهر نتائج التنزيلات هنا.", "Download results appear here."),
-          ))
-      );
     case 22:
       return settings();
-    case 23:
-      return (
-        titleBlock(23) +
-        row(
-          "Layers",
-          t("التنزيلات المتزامنة", "Concurrent downloads"),
-          state.parallel,
-          "parallel",
-        ) +
-        row(
-          "RotateCcw",
-          t("محاولات إعادة التنزيل", "Retry attempts"),
-          state.retries,
-          "retries",
-        ) +
-        row(
-          "ShieldCheck",
-          t("نسخ بلا علامة فقط", "Watermark-free only"),
-          state.clean ? t("مفعّل", "On") : t("متوقف", "Off"),
-          "clean",
-        ) +
-        row(
-          "Wifi",
-          t("Wi-Fi فقط للمهام الأصلية", "Wi-Fi only for native tasks"),
-          state.wifi ? t("مفعّل", "On") : t("متوقف", "Off"),
-          "wifi",
-        ) +
-        row(
-          "FileText",
-          t("إضافة التاريخ إلى الأسماء", "Date-prefixed names"),
-          state.dateNames ? t("مفعّل", "On") : t("متوقف", "Off"),
-          "dateNames",
-        ) +
-        (AZ.native
-          ? row(
-              "Trash2",
-              t("تنظيف الملفات المؤقتة", "Clean temporary files"),
-              t(
-                "الأجزاء المتروكة للعينات المحلية",
-                "Abandoned local sample fragments",
-              ),
-              "cleanTemp",
-            )
-          : "") +
-        row(
-          "Smartphone",
-          t("التنزيل في الخلفية", "Background transfer"),
-          t(
-            "تُرسل روابط الشبكة إلى مدير مهام النظام على الهاتف.",
-            "Network files use the native transfer manager on mobile.",
-          ),
-        )
-      );
     case 24:
       return (
         titleBlock(24) +
         '<div class="hero"><img src="media/az.webp" alt="AZ"><h1>AZ Downloader</h1>' +
-        tag("PRO · 0.1.0") +
+        tag("PRO · " + VERSION) +
         "</div>" +
         row(
           "Shield",
@@ -1383,53 +1345,7 @@ function pageBody() {
           t("التراخيص", "Licenses"),
           "Flutter · BSD / Lucide · ISC & MIT",
           "licenses",
-        )
-      );
-    case 25:
-      return (
-        titleBlock(25) +
-        row(
-          "Link",
-          t("ربط منشور بالأصل", "Connect a post to its original"),
-          t(
-            "نسخ الناشر بلا علامة وبجودات مختلفة",
-            "Publisher-supplied clean versions and qualities",
-          ),
-          "bindPost",
         ) +
-        Object.keys(AZ.bindings())
-          .map((url) =>
-            row("Link", url, t("إلغاء الربط", "Disconnect"), "unbindPost", url),
-          )
-          .join("") +
-        row(
-          "Image",
-          t("حالات واتساب", "WhatsApp statuses"),
-          t("احفظها قبل أن تختفي", "Save them before they expire"),
-          "nav",
-          28,
-        ) +
-        row("Star", t("المفضلة", "Favorites"), "", "favorites") +
-        [
-          [20, "Clock"],
-          [12, "Layers"],
-          [19, "Folder"],
-          [22, "Settings"],
-          [21, "Bell"],
-          [24, "Info"],
-        ]
-          .map(([n, ic]) => row(ic, title(n), "", "nav", n))
-          .join("") +
-        row(
-          "Share2",
-          t("مشاركة اسم التطبيق", "Share app name"),
-          "AZ Downloader PRO",
-          "shareApp",
-        )
-      );
-    case 26:
-      return (
-        titleBlock(26) +
         row(
           "Folder",
           t("ملفات التطبيق", "App files"),
@@ -1450,9 +1366,51 @@ function pageBody() {
           "Bell",
           t("إشعارات المكتبة", "Library alerts"),
           t(
-            "تظهر داخل التطبيق. يمكنك إيقافها من الإعدادات.",
-            "Shown in-app. Turn them off in Settings.",
+            "تظهر داخل التطبيق ويمكن إيقافها من الإعدادات.",
+            "Shown in-app and can be turned off in Settings.",
           ),
+        )
+      );
+    case 25:
+      return (
+        titleBlock(25) +
+        '<div class="section"><h2>' + t("الأدوات", "Tools") + "</h2></div>" +
+        row(
+          "Image",
+          t("حالات واتساب", "WhatsApp statuses"),
+          t("احفظها قبل أن تختفي", "Save them before they expire"),
+          "nav",
+          28,
+        ) +
+        row("Star", t("المفضلة", "Favorites"), "", "favorites") +
+        row("Layers", title(12), "", "nav", 12) +
+        row("Folder", title(19), "", "nav", 19) +
+        row("Clock", title(20), "", "nav", 20) +
+        '<div class="section"><h2>' +
+        t("متقدم", "Advanced") +
+        "</h2></div>" +
+        row(
+          "Link",
+          t("ربط منشور بالأصل", "Connect a post to its original"),
+          t(
+            "نسخ الناشر بلا علامة وبجودات مختلفة",
+            "Publisher-supplied clean versions and qualities",
+          ),
+          "bindPost",
+        ) +
+        Object.keys(AZ.bindings())
+          .map((url) =>
+            row("Link", url, t("إلغاء الربط", "Disconnect"), "unbindPost", url),
+          )
+          .join("") +
+        '<div class="section"><h2>' + t("التطبيق", "App") + "</h2></div>" +
+        row("Settings", title(22), "", "nav", 22) +
+        row("Info", title(24), "", "nav", 24) +
+        row(
+          "Share2",
+          t("مشاركة اسم التطبيق", "Share app name"),
+          "AZ Downloader PRO",
+          "shareApp",
         )
       );
     case 28:
@@ -1477,6 +1435,20 @@ function pageBody() {
   }
 }
 let lastAppearance = "";
+function badge() {
+  const failed = state.jobs.filter((j) => j.status === "failed").length;
+  const running = state.jobs.filter((j) =>
+    ["running", "queued"].includes(j.status),
+  ).length;
+  if (!failed && !running) return "";
+  return (
+    '<i class="dot' +
+    (failed ? " bad" : "") +
+    '">' +
+    (failed || running) +
+    "</i>"
+  );
+}
 function render() {
   const appearance = state.lang + state.light;
   if (AZ.native && lastAppearance !== appearance) {
@@ -1496,7 +1468,7 @@ function render() {
         (page <= 4
           ? button(t("تخطي", "Skip"), "finish", "", "", "link")
           : main
-            ? round("Bell", "nav", title(21), 21)
+            ? round("Bell", "bell", t("النتائج", "Results"))
             : round(
                 state.lang === "ar" ? "ArrowRight" : "ArrowLeft",
                 "back",
@@ -1526,6 +1498,7 @@ function render() {
               ">" +
               icon(navIcons[i]) +
               esc(title(n)) +
+              (n === 10 ? badge() : "") +
               "</button>",
           )
           .join("") +
@@ -1634,7 +1607,7 @@ function createJob(m, v, held) {
 function changed() {
   save();
   if (
-    [10, 11, 14, 18, 21].includes(page) &&
+    [10, 11, 14, 18].includes(page) &&
     !document.activeElement?.matches("input")
   )
     render();
@@ -1782,7 +1755,7 @@ function finishJob(j, ok, error = "network") {
   j.error = ok ? "" : error;
   if (ok) j.progress = 1;
   if (state.notify)
-    state.notices.unshift({ id: j.id, name: j.name, ok, error });
+    toast((ok ? t("اكتمل", "Saved") : t("فشل", "Failed")) + " · " + j.name);
   active.delete(j.id);
   changed();
   pump();
@@ -1968,6 +1941,12 @@ async function handle(a, v) {
     case "back":
       back();
       return;
+    case "bell":
+      jobFilter = state.jobs.some((j) => j.status === "failed")
+        ? "failed"
+        : "all";
+      switchTo(10);
+      return;
     case "next":
       if (page < 4) {
         switchTo(page + 1);
@@ -2084,7 +2063,6 @@ async function handle(a, v) {
           await AZ.host("delete", { id: v, ext: target.option.ext });
         else await AZ.blob("delete", v);
         state.jobs = state.jobs.filter((x) => x.id !== v);
-        state.notices = state.notices.filter((x) => x.id !== v);
         selected.delete(v);
         save();
       }
@@ -2108,7 +2086,6 @@ async function handle(a, v) {
         }
         const gone = new Set(list.map((x) => x.id));
         state.jobs = state.jobs.filter((x) => !gone.has(x.id));
-        state.notices = state.notices.filter((x) => !gone.has(x.id));
         save();
       }
       break;
@@ -2284,7 +2261,6 @@ async function handle(a, v) {
         if (AZ.native) await AZ.host("delete", { id: v, ext: j.option.ext });
         else await AZ.blob("delete", v);
         state.jobs = state.jobs.filter((x) => x.id !== v);
-        state.notices = state.notices.filter((x) => x.id !== v);
         selected.delete(v);
         save();
         switchTo(14);

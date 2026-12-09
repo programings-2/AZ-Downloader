@@ -107,3 +107,18 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
 - YouTube: YouTube blocks datacenter IPs (Render included) for every player client, so `YT_COOKIES`
   (cookie jar text) or `YT_PROXY` must be set on the host; `server/cookies.txt` is the file fallback.
   `YOUTUBE_CLIENTS` is tried in order by one `yt-dlp` call, so a blocked IP still yields `{"error": "youtube"}`.
+
+## 0.9.0: production pass (dedupe + one visual rhythm)
+
+- Navigation is five tabs only (`sections = [5, 13, 10, 14, 25]`): home, browser, downloads,
+  library, more. Removed pages stay out of the router; `title()` returns "" for unknown indices,
+  so a stale deep link degrades to an empty heading instead of `undefined`.
+- The header bell is a shortcut to downloads, pre-filtered to failed jobs; `badge()` on the
+  downloads tab shows the failed/running count (`.dot`, `.dot.bad`).
+- Settings is a single merged page (appearance, downloads, storage); permission/legal info lives on
+  About. Do not add a second settings route.
+- `row()` renders a chevron only for `a === "nav"`; action rows (toggle, sheet, share) stay chevron-free.
+- Section labels are `<h2>` inside `.section` (label + optional trailing control) or standalone;
+  link-button groups use `.actions` so they sit together instead of being pushed to both edges.
+- `state.notices` was write-only after the notifications page was removed; the in-app notification
+  toggle now raises a toast from `finishJob()`.

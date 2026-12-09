@@ -942,3 +942,143 @@ textarea {
 .wbar button {
   flex: 1;
 }
+
+/* 0.9.0 polish: one rhythm, one card style, one label style */
+h2 {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 22px 4px 10px;
+}
+.section {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.section h2 {
+  margin: 0;
+  flex: 1;
+}
+.title {
+  margin: 4px 0 16px;
+}
+.title h1 {
+  font-size: clamp(23px, 6.4vw, 30px);
+}
+.title .sub {
+  margin-top: 4px;
+}
+.hero {
+  padding: 6px 0 18px;
+}
+.hero .sub {
+  font-size: 13.5px;
+}
+.row,
+.glass,
+.tile,
+.field,
+.empty,
+.media,
+.stat {
+  border-radius: 17px;
+}
+.row {
+  margin: 6px 0;
+  padding: 12px 13px;
+  min-height: 56px;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.row:active {
+  background: var(--glow);
+  border-color: var(--shade);
+}
+.row .symbol {
+  flex: 0 0 auto;
+}
+.chips {
+  gap: 7px;
+  margin: 10px 0 14px;
+}
+.chips.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.chips.scroll::-webkit-scrollbar {
+  display: none;
+}
+.chips.scroll .chip {
+  flex: 0 0 auto;
+}
+.chip {
+  padding: 7px 13px;
+  font-weight: 600;
+}
+.nav button {
+  position: relative;
+}
+.nav .dot {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 22%;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--a);
+  color: var(--bg);
+  font: 700 10px/16px Inter, system-ui;
+  text-align: center;
+  font-style: normal;
+}
+.nav .dot.bad {
+  background: var(--red);
+  color: #fff;
+}
+.stats {
+  gap: 7px;
+  margin: 10px 0 6px;
+}
+.stat {
+  padding: 9px 4px;
+}
+.stat b {
+  font-size: 17px;
+}
+.storage {
+  margin: 0 4px 14px;
+}
+.grouphead {
+  margin: 16px 4px 6px;
+  font-weight: 700;
+}
+.empty {
+  padding: 26px 16px;
+  margin-bottom: 12px;
+}
+.empty h3 {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.empty .symbol {
+  color: var(--muted);
+}
+.grid {
+  gap: 11px;
+  margin: 4px 0 2px;
+}
+.tile {
+  padding: 15px 8px;
+  font-size: 13.5px;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 4px 2px 10px;
+}
