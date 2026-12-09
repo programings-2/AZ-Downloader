@@ -11,6 +11,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.FileObserver
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -28,6 +29,8 @@ class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingCall: MethodCall? = null
     private val prefs by lazy { getSharedPreferences("az.incoming", MODE_PRIVATE) }
+    private val watchers = ArrayList<FileObserver>()
+    private var lastNotify = 0L
 
     private fun receive(i: Intent?) {
         if (i?.action != Intent.ACTION_SEND) return
@@ -56,6 +59,10 @@ class MainActivity : FlutterActivity() {
                 "save" -> save(call, result)
                 "statuses" -> statuses(result)
                 "statusInfo" -> statusInfo(result)
+                "statusWatch" -> {
+                    startStatusWatch()
+                    result.success(watchers.size)
+                }
                 "saveStatus" -> saveStatus(call, result)
                 "allFiles" -> {
                     openAllFiles()
@@ -64,6 +71,17 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        startStatusWatch()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startStatusWatch()
+    }
+
+    override fun onDestroy() {
+        stopStatusWatch()
+        super.onDestroy()
     }
 
     private fun needsLegacyPermission() =
@@ -194,14 +212,104 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun statusDirs(): List<File> {
-        val root = Environment.getExternalStorageDirectory()
-        return listOf(
-            File(root, "Android/media/com.whatsapp/WhatsApp/Media/.Statuses"),
-            File(root, "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses"),
-            File(root, "WhatsApp/Media/.Statuses"),
-            File(root, "WhatsApp Business/Media/.Statuses"),
-        ).filter { it.isDirectory }
+    private data class StatusSource(val app: String, val dir: File)
+
+    private fun isBusiness(pkg: String) =
+        pkg.contains("w4b", true) || pkg.contains("business", true)
+
+    private fun storageRoots(): List<File> {
+        val out = LinkedHashMap<String, File>()
+        val primary = Environment.getExternalStorageDirectory()
+        out[primary.absolutePath] = primary
+        File("/storage").listFiles()?.forEach { v ->
+            if (v.name == "emulated" || v.name == "self" || !v.isDirectory || !v.canRead()) return@forEach
+            if (!out.containsKey(v.absolutePath)) out[v.absolutePath] = v
+        }
+        return out.values.toList()
+    }
+
+    private fun statusCandidates(): List<StatusSource> {
+        val seen = LinkedHashMap<String, StatusSource>()
+        fun add(app: String, dir: File) {
+            if (!seen.containsKey(dir.absolutePath)) seen[dir.absolutePath] = StatusSource(app, dir)
+        }
+        for (root in storageRoots()) {
+            File(root, "Android/media").listFiles()?.forEach { pkg ->
+                pkg.listFiles()?.forEach { app ->
+                    val dir = File(app, "Media/.Statuses")
+                    if (dir.isDirectory) add(if (isBusiness(pkg.name)) "business" else "whatsapp", dir)
+                }
+            }
+            add("whatsapp", File(root, "Android/media/com.whatsapp/WhatsApp/Media/.Statuses"))
+            add("business", File(root, "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses"))
+            add("whatsapp", File(root, "WhatsApp/Media/.Statuses"))
+            add("business", File(root, "WhatsApp Business/Media/.Statuses"))
+        }
+        return seen.values.toList()
+    }
+
+    private fun statusDirs(): List<StatusSource> = statusCandidates().filter { it.dir.isDirectory }
+
+    private fun statusFiles(dir: File): List<File> {
+        val exts = setOf("jpg", "jpeg", "png", "webp", "mp4")
+        return dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in exts }.orEmpty()
+    }
+
+    private fun mediaRoots(): List<File> {
+        val out = LinkedHashMap<String, File>()
+        fun add(dir: File) {
+            if (dir.isDirectory && !out.containsKey(dir.absolutePath)) out[dir.absolutePath] = dir
+        }
+        for (root in storageRoots()) {
+            File(root, "Android/media").listFiles()?.forEach { pkg ->
+                pkg.listFiles()?.forEach { app -> add(File(app, "Media")) }
+            }
+            add(File(root, "Android/media/com.whatsapp/WhatsApp/Media"))
+            add(File(root, "Android/media/com.whatsapp.w4b/WhatsApp Business/Media"))
+            add(File(root, "WhatsApp/Media"))
+            add(File(root, "WhatsApp Business/Media"))
+        }
+        return out.values.toList()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun watchDir(dir: File, statusesOnly: Boolean) {
+        val mask = FileObserver.CREATE or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or
+            FileObserver.DELETE or FileObserver.MOVED_FROM
+        val observer = object : FileObserver(dir.absolutePath, mask) {
+            override fun onEvent(event: Int, path: String?) {
+                if (statusesOnly && (path == null || !path.contains("statuses", true))) return
+                notifyStatuses()
+            }
+        }
+        try {
+            observer.startWatching()
+            watchers.add(observer)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun notifyStatuses() {
+        val now = System.currentTimeMillis()
+        if (now - lastNotify < 700) return
+        lastNotify = now
+        runOnUiThread { media?.invokeMethod("statusesChanged", null) }
+    }
+
+    private fun startStatusWatch() {
+        stopStatusWatch()
+        for (s in statusDirs()) watchDir(s.dir, false)
+        for (m in mediaRoots()) watchDir(m, true)
+    }
+
+    private fun stopStatusWatch() {
+        for (w in watchers) {
+            try {
+                w.stopWatching()
+            } catch (_: Throwable) {
+            }
+        }
+        watchers.clear()
     }
 
     private fun thumbOf(f: File, video: Boolean): String? = try {
@@ -233,13 +341,9 @@ class MainActivity : FlutterActivity() {
 
     private fun collectStatuses(): List<Map<String, Any?>> {
         val out = ArrayList<Map<String, Any?>>()
-        val exts = setOf("jpg", "jpeg", "png", "webp", "mp4")
-        for (dir in statusDirs()) {
-            val files = dir.listFiles() ?: continue
-            for (f in files) {
-                val ext = f.extension.lowercase()
-                if (!f.isFile || ext !in exts) continue
-                val video = ext == "mp4"
+        for (source in statusDirs()) {
+            for (f in statusFiles(source.dir)) {
+                val video = f.extension.lowercase() == "mp4"
                 out.add(
                     mapOf(
                         "path" to f.absolutePath,
@@ -247,6 +351,7 @@ class MainActivity : FlutterActivity() {
                         "kind" to if (video) "video" else "image",
                         "size" to f.length(),
                         "time" to f.lastModified(),
+                        "app" to source.app,
                         "thumb" to thumbOf(f, video),
                     ),
                 )
@@ -274,19 +379,29 @@ class MainActivity : FlutterActivity() {
     private fun statusInfo(result: MethodChannel.Result) {
         Thread {
             try {
-                val exts = setOf("jpg", "jpeg", "png", "webp", "mp4")
                 val counts = LinkedHashMap<String, Int>()
-                for (dir in statusDirs()) {
-                    val key =
-                        if (dir.absolutePath.contains("w4b") || dir.absolutePath.contains("Business"))
-                            "business"
-                        else "whatsapp"
-                    val n = dir.listFiles()?.count { it.isFile && it.extension.lowercase() in exts } ?: 0
-                    counts[key] = (counts[key] ?: 0) + n
+                for (source in statusDirs()) {
+                    counts[source.app] = (counts[source.app] ?: 0) + statusFiles(source.dir).size
                 }
+                val primary = Environment.getExternalStorageDirectory().absolutePath
+                val dirs = statusCandidates()
+                    .filter { it.dir.isDirectory || it.dir.absolutePath.startsWith(primary) }
+                    .map { source ->
+                        val exists = source.dir.isDirectory
+                        val files = if (exists) statusFiles(source.dir) else emptyList()
+                        mapOf(
+                            "app" to source.app,
+                            "path" to source.dir.absolutePath,
+                            "exists" to exists,
+                            "readable" to (exists && source.dir.canRead()),
+                            "count" to files.size,
+                        )
+                    }
                 val payload = mapOf(
                     "access" to hasStorageAccess(),
                     "sources" to counts.map { mapOf("app" to it.key, "count" to it.value) },
+                    "dirs" to dirs,
+                    "watching" to watchers.isNotEmpty(),
                 )
                 runOnUiThread { result.success(payload) }
             } catch (e: Exception) {

@@ -220,9 +220,64 @@ run("AZ.blob=disk");
   const ready = nodesFor("#app").innerHTML;
   assert.equal((ready.match(/class="wcell/g) || []).length, 2);
   assert.ok(ready.includes("حفظ الكل (2)"), "save-all carries the count");
+
+  const live = [
+    { path: "/wa/a.jpg", name: "a.jpg", kind: "image", time: 1, thumb: "" },
+    { path: "/wa/b.mp4", name: "b.mp4", kind: "video", time: 2, thumb: "" },
+  ];
+  const info = {
+    access: true,
+    watching: true,
+    sources: [{ app: "whatsapp", count: 2 }],
+    dirs: [
+      {
+        app: "whatsapp",
+        path: "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/.Statuses",
+        exists: true,
+        readable: true,
+        count: 2,
+      },
+    ],
+  };
+  run(
+    "AZ.host = async (op) => { if (op === 'statusInfo') return " +
+      JSON.stringify(info) +
+      "; if (op === 'statuses') return globalThis.__live; throw new Error('permission'); };",
+  );
+  run("globalThis.__live = " + JSON.stringify(live) + ";");
+  await run("loadStatuses()");
+  assert.equal(run("state.statuses.list.length"), 2, "full scan fills the grid");
+  const scanned = nodesFor("#app").innerHTML;
+  assert.ok(scanned.includes("مباشر"), "live marker shows while watching");
+  assert.ok(!scanned.includes("المجلدات التي نفحصها"), "ready state stays clean");
+  run("statusPicked = new Set(['/wa/a.jpg'])");
+  await run("loadStatuses(true)");
+  assert.equal(run("state.statuses.list.length"), 2, "quiet scan keeps the grid");
+  assert.equal(run("statusPicked.has('/wa/a.jpg')"), true, "selection survives refresh");
+  run(
+    "globalThis.__live = " +
+      JSON.stringify(live.concat([{ path: "/wa/c.jpg", name: "c.jpg", kind: "image", time: 3, thumb: "" }])) +
+      ";",
+  );
+  await run("loadStatuses(true)");
+  assert.equal(run("state.statuses.list.length"), 3, "new status appears without a manual refresh");
+  run(
+    "globalThis.__live = " +
+      JSON.stringify(live) +
+      ";",
+  );
+  await run("loadStatuses(true)");
+  assert.equal(run("statusPicked.size"), 1, "saved-but-gone statuses leave the selection");
+  run("globalThis.__live = [];");
+  await run("loadStatuses(true)");
+  const empty = nodesFor("#app").innerHTML;
+  assert.ok(empty.includes("لا توجد حالات الآن"), "empty verdict after the statuses expire");
+  assert.ok(empty.includes("كيف ينزل الحفظ"), "steps explain the flow when empty");
+  assert.ok(empty.includes("المجلدات التي نفحصها"), "diagnostics list renders when empty");
+  assert.ok(empty.includes("Android/media/com.whatsapp/WhatsApp/Media/.Statuses"), "diagnostics names the folder");
   run("AZ.native = false; state.statuses = { list: [], info: null, loading: false, error: '' };");
   console.log(
-    "PASS 56 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, statuses tab verdicts (" +
+    "PASS 56 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, statuses verdicts, live refresh and folder diagnostics (" +
       requests +
       " fixture requests).",
   );

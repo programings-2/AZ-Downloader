@@ -123,6 +123,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     channel.setMethodCallHandler((call) async {
       if (call.method == 'incoming' && ready) await incoming();
     });
+    Transfers.media.setMethodCallHandler((call) async {
+      if (call.method == 'statusesChanged' && ready) {
+        await js('azStatusesChanged', const []);
+      }
+    });
     ui.loadFlutterAsset('assets/ui/index.html');
   }
 
@@ -167,7 +172,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && ready) incoming();
+    if (state != AppLifecycleState.resumed || !ready) return;
+    incoming();
+    js('azResume', const []);
   }
 
   Future<void> configureInstagram() async {
@@ -362,6 +369,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     transfers.client.close(force: true);
     WidgetsBinding.instance.removeObserver(this);
     channel.setMethodCallHandler(null);
+    Transfers.media.setMethodCallHandler(null);
     super.dispose();
   }
 

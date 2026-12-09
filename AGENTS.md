@@ -139,3 +139,12 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
   never hides behind the bar.
 - Verdict modifiers are namespaced (`is-ok`, `is-warn`, `is-bad`, `is-info`) because the global
   `.warn { color: var(--red) }` utility would otherwise repaint the whole card.
+
+## 0.9.2: live statuses + folder diagnostics
+
+- `statusInfo` also returns `dirs` (`path`, `exists`, `readable`, `count` per candidate) and `watching`, so the page can name the folder it looked at instead of guessing.
+- `MainActivity` keeps `FileObserver`s on every `.Statuses` dir plus its `Media` parent. Any change calls `media.invokeMethod("statusesChanged")` (debounced 700 ms); Dart forwards it as `js('azStatusesChanged')`.
+- `loadStatuses(quiet)` is the single entry point: quiet reloads keep the grid, skip `render()` unless the `path:time` signature changes, and prune `statusPicked` to paths that still exist. Manual refresh reuses it with `quiet` unset.
+- `switchTo(28)` starts `pollStatuses()` — a 3 s interval (`unref`'d for Node tests) that covers devices where `FileObserver` stays silent. `window.azResume` refreshes when the app returns from WhatsApp or the All-files-access screen.
+- Status dirs are discovered by scanning `Android/media/<pkg>/<app>/Media/.Statuses` on every volume under `/storage` (primary + SD card), with the known WhatsApp / Business / legacy paths as fallback.
+- Empty states show the three steps plus "المجلدات التي نفحصها"; the ready state stays clean and only carries the "مباشر" badge.

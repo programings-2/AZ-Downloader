@@ -38,7 +38,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.1";
+const VERSION = "0.9.2";
 const sections = [5, 13, 10, 28, 25],
   navIcons = ["House", "Globe", "Download", "Camera", "Ellipsis"],
   navLabels = { 28: ["الحالات", "Statuses"] };
@@ -303,8 +303,10 @@ function switchTo(n) {
   page = n;
   render();
   scrollTo(0, 0);
-  if (n === 28 && AZ.native && !state.statuses.loading)
-    loadStatuses().catch(() => {});
+  if (n === 28 && AZ.native) {
+    pollStatuses();
+    if (!state.statuses.loading) loadStatuses().catch(() => {});
+  }
 }
 function back() {
   analysisToken++;
@@ -1622,6 +1624,25 @@ function statusBanner(kind, ic, head, sub, extra = "") {
     "</div>"
   );
 }
+function statusDirsBlock(info, appName) {
+  const dirs = Array.isArray(info.dirs) ? info.dirs : [];
+  if (!dirs.length) return "";
+  return (
+    '<div class="section"><h2>' +
+    t("المجلدات التي نفحصها", "Folders we check") +
+    "</h2></div>" +
+    dirs
+      .map((d) =>
+        row(
+          d.exists ? "FolderOpen" : "Folder",
+          appName(d.app) + (d.exists ? "" : " — " + t("غير موجود", "not found")),
+          d.path.replace(/^\/storage\/emulated\/0\//, "") +
+            (d.exists ? " · " + d.count + t(" ملف", " files") : ""),
+        ),
+      )
+      .join("")
+  );
+}
 function statusesPage() {
   const s = state.statuses;
   const info = s.info || {};
@@ -1685,8 +1706,8 @@ function statusesPage() {
       "Camera",
       t("واتساب موجود، لا توجد حالات الآن", "WhatsApp found, no statuses yet"),
       t(
-        "افتح واتساب وشاهد حالة، ثم اضغط تحديث. الحالات تنتهي بعد 24 ساعة.",
-        "Open WhatsApp and view a status, then refresh. Statuses expire after 24 hours.",
+        "افتح واتساب وشاهد حالة، وستظهر هنا خلال ثوانٍ. الحالات تنتهي بعد 24 ساعة.",
+        "Open WhatsApp and view a status; it lands here within seconds. Statuses expire after 24 hours.",
       ),
       refresh,
     );
@@ -1727,9 +1748,12 @@ function statusesPage() {
       t("الحالات تبقى ٢٤ ساعة ثم تختفي.", "Statuses stay 24 hours, then expire."),
     ) +
     row(
-      "RotateCcw",
-      t("٢. اضغط تحديث في هذه الصفحة", "2. Tap refresh on this page"),
-      t("نقرأ مجلد الحالات مباشرة من الجهاز.", "We read the statuses folder on your device."),
+      "Zap",
+      t("٢. تظهر هنا تلقائيًا", "2. It shows up here by itself"),
+      t(
+        "نراقب مجلد الحالات، فلا تحتاج إلى تحديث يدوي.",
+        "We watch the statuses folder, so no manual refresh.",
+      ),
     ) +
     row(
       "Download",
@@ -1739,15 +1763,17 @@ function statusesPage() {
   const head =
     titleBlock(28, t("من واتساب إلى الاستوديو", "From WhatsApp to your gallery")) +
     banner +
-    srcRows +
-    (AZ.native ? steps : "");
-  if (!count) return head;
+    srcRows;
+  if (!count) return head + (AZ.native ? steps + statusDirsBlock(info, appName) : "");
   const all = statusPicked.size === count;
   return (
     head +
     '<div class="section"><h2>' +
     t("الحالات المتاحة", "Available statuses") +
     "</h2>" +
+    (AZ.native && info.watching
+      ? '<span class="hint">' + t("مباشر", "Live") + "</span>"
+      : "") +
     (statusPicked.size
       ? '<span class="hint">' +
         t(statusPicked.size + " محدد", statusPicked.size + " selected") +
@@ -1798,30 +1824,55 @@ function statusesPage() {
     "</div>"
   );
 }
-async function loadStatuses() {
-  state.statuses = { list: [], info: null, loading: true, error: "" };
-  render();
-  let info = null;
+let statusBusy = false;
+let statusSig = "";
+let statusTimer = 0;
+const statusSigOf = (list, error) =>
+  error + "|" + list.map((x) => x.path + ":" + x.time).sort().join("|");
+
+function pollStatuses() {
+  if (!AZ.native || statusTimer) return;
+  statusTimer = setInterval(() => {
+    if (page !== 28 || document.hidden || statusBusy) return;
+    if (state.statuses.error === "permission") return;
+    loadStatuses(true).catch(() => {});
+  }, 3000);
+  if (statusTimer.unref) statusTimer.unref();
+}
+
+async function loadStatuses(quiet) {
+  if (statusBusy) return;
+  statusBusy = true;
+  if (!quiet) {
+    state.statuses = { list: [], info: null, loading: true, error: "" };
+    statusPicked = new Set();
+    render();
+  }
+  const before = state.statuses.info;
+  let info = before;
   try {
     info = await AZ.host("statusInfo");
   } catch (e) {}
+  let list = quiet ? state.statuses.list : [];
+  let error = "";
   try {
-    const list = await AZ.host("statuses");
-    state.statuses = {
-      list: Array.isArray(list) ? list : [],
-      info,
-      loading: false,
-      error: "",
-    };
-    statusPicked = new Set();
+    const r = await AZ.host("statuses");
+    list = Array.isArray(r) ? r : [];
   } catch (e) {
-    state.statuses = {
-      list: [],
-      info,
-      loading: false,
-      error: e.message === "permission" ? "permission" : "storage",
-    };
+    error = e.message === "permission" ? "permission" : "storage";
+    list = [];
   }
+  statusBusy = false;
+  const sig = statusSigOf(list, error);
+  if (quiet && sig === statusSig) {
+    state.statuses.info = info;
+    if ((before && before.access) !== (info && info.access)) render();
+    return;
+  }
+  statusSig = sig;
+  state.statuses = { list, info, loading: false, error };
+  const live = new Set(list.map((x) => x.path));
+  statusPicked = new Set([...statusPicked].filter((p) => live.has(p)));
   render();
 }
 async function saveStatuses(paths) {
@@ -2553,3 +2604,10 @@ if (viewport) {
   viewport.addEventListener("scroll", sync);
 }
 boot().catch(() => toast(msg("storage")));
+
+window.azStatusesChanged = () => {
+  if (page === 28 && AZ.native && !statusBusy) loadStatuses(true).catch(() => {});
+};
+window.azResume = () => {
+  if (page === 28 && AZ.native && !statusBusy) loadStatuses(true).catch(() => {});
+};
