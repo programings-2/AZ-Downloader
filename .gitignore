@@ -39,6 +39,7 @@ server/cookies.txt
 download/
 design/
 *.apk
+!dist/*.apk
 *.aab
 
 # OS
