@@ -195,3 +195,30 @@ The private copy is kept for in-app playback/sharing, so a download uses twice i
   the hidden `.index.json` as a duplicate media file; it now ignores dotfiles, matching `restore()`.
 - `flutter_lints` is declared, `web` is declared, `curly_braces_in_flow_control_structures` is off, so
   `flutter analyze` is clean.
+
+## 0.9.6: statuses on Android 10 (scoped storage)
+
+Report from a real device:
+
+    AZ 0.9.5 · Android 29 · storage · access=yes · watching=yes
+    whatsapp: .../Android/media/com.whatsapp/WhatsApp/Media/.Statuses · exists=true · readable=false · files=0
+
+- The folder exists, the permission is granted, and `listFiles()` still returns null. With `targetSdk`
+  36 on Android 10 the app runs in scoped storage, so it cannot list another app's directory under
+  `Android/media`; `MANAGE_EXTERNAL_STORAGE` does not exist before API 30 and
+  `requestLegacyExternalStorage` is ignored for `targetSdk >= 30`. There is no filesystem path to
+  `.Statuses` on API 29. Do not "fix" this with a manifest flag.
+- The only route is SAF: `statusPick` opens `ACTION_OPEN_DOCUMENT_TREE`, keeps the grant with
+  `takePersistableUriPermission` in `az.incoming`/`statusTree`, and every later read goes through
+  `DocumentsContract`. This also covers Android 11+ devices that refuse all-files access.
+- The picker hides dot-folders, so `treeDirs()` searches up to six levels below the chosen tree (300
+  node budget, `Android/data` and `Android/obb` skipped) for `.Statuses`/`Statuses`, and falls back to
+  the tree itself when it holds media files. Picking the storage root therefore works.
+- `statusInfo.readable` is now `dir.listFiles() != null` — `canRead()` returns true on a folder the
+  process is not allowed to list, which is exactly the trap that produced "found but empty".
+- The statuses page gained a "blind" verdict: when every automatic folder is unreadable and the list is
+  empty it explains scoped storage and offers `statusFolder`. `statusFolder` must stay distinct from
+  `statusPick`, which is the per-thumbnail selection toggle.
+- SAF rows carry `app: "manual"` and `path: content://…`; `saveStatus` stages content URIs in
+  `cacheDir` before `deliver()` and deletes the copy afterwards, and the temp file is checked for zero
+  length before publishing.

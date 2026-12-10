@@ -174,6 +174,16 @@ class Transfers {
     }
   }
 
+  Future<String?> pickStatusFolder() async {
+    try {
+      return await media.invokeMethod<String>('statusPick');
+    } on PlatformException catch (e) {
+      throw StateError(e.code);
+    } on MissingPluginException {
+      throw StateError('unsupported');
+    }
+  }
+
   Future<dynamic> request(Json a) async {
     final method = a['method'];
     if (method != 'HEAD' && method != 'GET')

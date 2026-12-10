@@ -38,7 +38,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.5";
+const VERSION = "0.9.6";
 const sections = [5, 13, 10, 28, 25],
   navIcons = ["House", "Globe", "Download", "Camera", "Ellipsis"],
   navLabels = { 28: ["الحالات", "Statuses"] };
@@ -1671,9 +1671,16 @@ function statusesPage() {
   const info = s.info || {};
   const sources = Array.isArray(info.sources) ? info.sources : [];
   const appName = (k) =>
-    k === "business" ? t("واتساب بزنس", "WhatsApp Business") : t("واتساب", "WhatsApp");
+    k === "manual"
+      ? t("المجلد المختار", "Chosen folder")
+      : k === "business"
+        ? t("واتساب بزنس", "WhatsApp Business")
+        : t("واتساب", "WhatsApp");
   const count = s.list.length;
   const refresh = round("RotateCcw", "statuses", t("تحديث", "Refresh"));
+  const dirs = Array.isArray(info.dirs) ? info.dirs : [];
+  const auto = dirs.filter((d) => d.app !== "manual");
+  const blind = auto.length > 0 && auto.every((d) => !d.readable) && !count;
   let banner;
   if (!AZ.native)
     banner = statusBanner(
@@ -1711,6 +1718,33 @@ function statusesPage() {
       t("تعذّر قراءة المجلد", "Could not read the folder"),
       t("أعد المحاولة بعد لحظات.", "Try again in a moment."),
       refresh,
+    );
+  else if (blind)
+    banner = statusBanner(
+      "warn",
+      "FolderOpen",
+      info.tree
+        ? t("لا حالات في المجلد المختار", "No statuses in the chosen folder")
+        : t("المجلد موجود لكن أندرويد يمنع قراءته", "The folder exists but Android blocks reading it"),
+      info.tree
+        ? t(
+            "افتح حالة في واتساب ثم اضغط تحديث، أو اختر مجلدًا آخر.",
+            "Open a status in WhatsApp and refresh, or pick another folder.",
+          )
+        : t(
+            "أندرويد " +
+              (info.sdk || "") +
+              " لا يمنح التطبيقات قراءة مجلد تطبيق آخر. اختر مجلد الحالات مرة واحدة وسنحفظ الصلاحية.",
+            "Android " +
+              (info.sdk || "") +
+              " does not let an app read another app's folder. Pick the statuses folder once and we keep the permission.",
+          ),
+      button(
+        info.tree ? t("مجلد آخر", "Another folder") : t("اختر المجلد", "Pick the folder"),
+        "statusFolder",
+        "",
+        "FolderOpen",
+      ),
     );
   else if (!sources.length)
     banner = statusBanner(
@@ -2139,6 +2173,19 @@ async function handle(a, v) {
           ? t("فعّل «الوصول إلى جميع الملفات» ثم ارجع", "Turn on “All files access”, then come back")
           : t("افتح الإعدادات ← التطبيقات ← AZ Downloader", "Open Settings → Apps → AZ Downloader"),
       );
+      await loadStatuses();
+      return;
+    }
+    case "statusFolder": {
+      let uri = null;
+      try {
+        uri = await AZ.host("statusPick");
+      } catch (e) {
+        toast(t("تعذّر فتح منتقي المجلدات", "Could not open the folder picker"));
+        return;
+      }
+      if (!uri) return;
+      toast(t("تم اختيار المجلد", "Folder selected"));
       await loadStatuses();
       return;
     }

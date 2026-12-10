@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.FileObserver
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -68,6 +69,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "saveStatus" -> saveStatus(call, result)
                 "allFiles" -> result.success(openAllFiles())
+                "statusPick" -> pickStatusFolder(result)
                 "copy" -> {
                     val text = call.argument<String>("text").orEmpty()
                     val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -116,7 +118,14 @@ class MainActivity : FlutterActivity() {
         deliver(path, name, mime, kind, result)
     }
 
-    private fun deliver(path: String, name: String, mime: String, kind: String, result: MethodChannel.Result) {
+    private fun deliver(
+        path: String,
+        name: String,
+        mime: String,
+        kind: String,
+        result: MethodChannel.Result,
+        cleanup: (() -> Unit)? = null,
+    ) {
         Thread {
             var saved: String? = null
             var message = "could not publish"
@@ -124,6 +133,8 @@ class MainActivity : FlutterActivity() {
                 saved = publish(path, name, mime, kind)
             } catch (e: Exception) {
                 message = e.message ?: message
+            } finally {
+                cleanup?.invoke()
             }
             val out = saved
             val error = message
@@ -237,6 +248,140 @@ class MainActivity : FlutterActivity() {
         }
         requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), REQUEST_READ)
         return true
+    }
+
+    private var treeResult: MethodChannel.Result? = null
+
+    private fun statusTree(): Uri? = try {
+        prefs.getString("statusTree", null)?.let { Uri.parse(it) }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun pickStatusFolder(result: MethodChannel.Result) {
+        if (treeResult != null) {
+            result.error("busy", "a folder picker is open", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+            )
+        }
+        treeResult = result
+        try {
+            startActivityForResult(intent, REQUEST_TREE)
+        } catch (e: Exception) {
+            treeResult = null
+            result.error("unsupported", "no folder picker", null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_TREE) return
+        val result = treeResult ?: return
+        treeResult = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+        }
+        prefs.edit().putString("statusTree", uri.toString()).apply()
+        notifyStatuses()
+        result.success(uri.toString())
+    }
+
+    private class TreeDoc(val id: String, val name: String, val dir: Boolean)
+
+    private fun treeChildren(tree: Uri, dirId: String): List<TreeDoc> {
+        val out = ArrayList<TreeDoc>()
+        try {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId)
+            val cols = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+            )
+            contentResolver.query(children, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    val mime = c.getString(2) ?: ""
+                    out.add(TreeDoc(id, name, mime == DocumentsContract.Document.MIME_TYPE_DIR))
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun isMediaName(name: String) =
+        name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "mp4")
+
+    // The picker can start anywhere from the storage root to the statuses folder itself.
+    private fun findStatusDirs(tree: Uri, id: String, depth: Int, budget: IntArray): List<String> {
+        if (depth > 6 || budget[0] <= 0) return emptyList()
+        val out = ArrayList<String>()
+        for (doc in treeChildren(tree, id)) {
+            if (!doc.dir || budget[0] <= 0) continue
+            budget[0] -= 1
+            if (doc.name.equals(".Statuses", true) || doc.name.equals("Statuses", true)) {
+                out.add(doc.id)
+                continue
+            }
+            if (doc.name.equals("data", true) || doc.name.equals("obb", true)) continue
+            out.addAll(findStatusDirs(tree, doc.id, depth + 1, budget))
+        }
+        return out
+    }
+
+    private fun treeDirs(tree: Uri): List<String> {
+        val root = try {
+            DocumentsContract.getTreeDocumentId(tree)
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        val found = findStatusDirs(tree, root, 0, intArrayOf(300))
+        if (found.isNotEmpty()) return found
+        val kids = treeChildren(tree, root)
+        return if (kids.any { !it.dir && isMediaName(it.name) }) listOf(root) else emptyList()
+    }
+
+    private class TreeFile(val uri: Uri, val name: String, val size: Long, val time: Long, val video: Boolean)
+
+    private fun treeFiles(tree: Uri, dirId: String): List<TreeFile> {
+        val out = ArrayList<TreeFile>()
+        for (doc in treeChildren(tree, dirId)) {
+            if (doc.dir || !isMediaName(doc.name)) continue
+            var size = 0L
+            var time = 0L
+            try {
+                val cols = arrayOf(
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                )
+                contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, doc.id), cols, null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) { size = c.getLong(0); time = c.getLong(1) } }
+            } catch (_: Exception) {
+            }
+            out.add(
+                TreeFile(
+                    DocumentsContract.buildDocumentUriUsingTree(tree, doc.id),
+                    doc.name,
+                    size,
+                    time,
+                    doc.name.substringAfterLast('.').lowercase() == "mp4",
+                ),
+            )
+        }
+        return out
     }
 
     private fun accessMode() =
@@ -354,16 +499,9 @@ class MainActivity : FlutterActivity() {
         watchers.clear()
     }
 
-    private fun thumbOf(f: File, video: Boolean): String? = try {
-        val bmp = if (video) {
-            val mmr = MediaMetadataRetriever()
-            mmr.setDataSource(f.absolutePath)
-            mmr.getFrameAtTime(0)
-        } else {
-            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = 4 })
-        }
-        if (bmp == null) null
-        else {
+    private fun encodeThumb(bmp: Bitmap?): String? {
+        if (bmp == null) return null
+        return try {
             val scale = 240f / maxOf(bmp.width, bmp.height).coerceAtLeast(1)
             val small = if (scale < 1f)
                 Bitmap.createScaledBitmap(
@@ -376,17 +514,16 @@ class MainActivity : FlutterActivity() {
             val bos = ByteArrayOutputStream()
             small.compress(Bitmap.CompressFormat.JPEG, 72, bos)
             "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            null
         }
-    } catch (e: Exception) {
-        null
     }
 
     private val thumbs = LinkedHashMap<String, String>()
 
-    private fun thumbFor(f: File, video: Boolean): String? {
-        val key = f.absolutePath + "@" + f.lastModified() + "@" + f.length()
+    private fun cached(key: String, make: () -> String?): String? {
         synchronized(thumbs) { thumbs[key]?.let { return it } }
-        val data = thumbOf(f, video) ?: return null
+        val data = make() ?: return null
         synchronized(thumbs) {
             thumbs[key] = data
             val it = thumbs.keys.iterator()
@@ -398,14 +535,58 @@ class MainActivity : FlutterActivity() {
         return data
     }
 
-    private fun collectStatuses(): List<Map<String, Any?>> {
-        val found = ArrayList<Triple<File, Boolean, Map<String, Any?>>>()
+    private fun thumbOf(f: File, video: Boolean): String? = encodeThumb(
+        try {
+            if (video) {
+                val mmr = MediaMetadataRetriever()
+                mmr.setDataSource(f.absolutePath)
+                mmr.getFrameAtTime(0)
+            } else {
+                BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = 4 })
+            }
+        } catch (e: Exception) {
+            null
+        },
+    )
+
+    private fun thumbOfUri(uri: Uri, video: Boolean): String? = encodeThumb(
+        try {
+            if (video) {
+                val mmr = MediaMetadataRetriever()
+                mmr.setDataSource(this, uri)
+                mmr.getFrameAtTime(0)
+            } else {
+                contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })
+                }
+            }
+        } catch (e: Exception) {
+            null
+        },
+    )
+
+    private fun thumbFor(f: File, video: Boolean): String? =
+        cached(f.absolutePath + "@" + f.lastModified() + "@" + f.length()) { thumbOf(f, video) }
+
+    private fun thumbForUri(uri: Uri, time: Long, video: Boolean): String? =
+        cached(uri.toString() + "@" + time) { thumbOfUri(uri, video) }
+
+    private class Row(
+        val file: File?,
+        val uri: Uri?,
+        val video: Boolean,
+        val map: Map<String, Any?>,
+    )
+
+    private fun rows(): List<Row> {
+        val out = ArrayList<Row>()
         for (source in statusDirs()) {
             for (f in statusFiles(source.dir)) {
                 val video = f.extension.lowercase() == "mp4"
-                found.add(
-                    Triple(
+                out.add(
+                    Row(
                         f,
+                        null,
                         video,
                         mapOf(
                             "path" to f.absolutePath,
@@ -419,16 +600,46 @@ class MainActivity : FlutterActivity() {
                 )
             }
         }
-        found.sortByDescending { it.third["time"] as Long }
-        val page = if (found.size > 80) found.subList(0, 80) else found
-        return page.mapIndexed { i, entry ->
-            if (i < 40) entry.third + ("thumb" to thumbFor(entry.first, entry.second))
-            else entry.third + ("thumb" to null)
+        val tree = statusTree()
+        if (tree != null) {
+            for (dirId in treeDirs(tree)) {
+                for (f in treeFiles(tree, dirId)) {
+                    out.add(
+                        Row(
+                            null,
+                            f.uri,
+                            f.video,
+                            mapOf(
+                                "path" to f.uri.toString(),
+                                "name" to f.name,
+                                "kind" to if (f.video) "video" else "image",
+                                "size" to f.size,
+                                "time" to f.time,
+                                "app" to "manual",
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+        return out.sortedByDescending { it.map["time"] as Long }
+    }
+
+    private fun collectStatuses(): List<Map<String, Any?>> {
+        val all = rows()
+        val page = if (all.size > 80) all.subList(0, 80) else all
+        return page.mapIndexed { i, row ->
+            val thumb = when {
+                i >= 40 -> null
+                row.file != null -> thumbFor(row.file, row.video)
+                else -> thumbForUri(row.uri!!, row.map["time"] as Long, row.video)
+            }
+            row.map + ("thumb" to thumb)
         }
     }
 
     private fun statuses(result: MethodChannel.Result) {
-        if (!hasStorageAccess()) {
+        if (!hasStorageAccess() && statusTree() == null) {
             result.error("permission", "storage access needed", null)
             return
         }
@@ -454,22 +665,42 @@ class MainActivity : FlutterActivity() {
                     .filter { it.dir.isDirectory || it.dir.absolutePath.startsWith(primary) }
                     .map { source ->
                         val exists = source.dir.isDirectory
-                        val files = if (exists) statusFiles(source.dir) else emptyList()
+                        // A scoped-storage device reports the folder but refuses to list it.
+                        val listed = if (exists) source.dir.listFiles() else null
                         mapOf(
                             "app" to source.app,
                             "path" to source.dir.absolutePath,
                             "exists" to exists,
-                            "readable" to (exists && source.dir.canRead()),
-                            "count" to files.size,
+                            "readable" to (listed != null),
+                            "count" to (listed?.count { it.isFile } ?: 0),
                         )
                     }
+                    .toMutableList()
+                val tree = statusTree()
+                val manual = if (tree != null) treeDirs(tree).flatMap { treeFiles(tree, it) } else emptyList()
+                if (tree != null) {
+                    counts["manual"] = manual.size
+                    dirs.add(
+                        mapOf(
+                            "app" to "manual",
+                            "path" to tree.toString(),
+                            "exists" to true,
+                            "readable" to true,
+                            "count" to manual.size,
+                        ),
+                    )
+                }
                 val files = statusDirs().flatMap { statusFiles(it.dir) }
+                val total = files.size + manual.size
+                val newest = (files.maxOfOrNull { it.lastModified() } ?: 0L)
+                    .coerceAtLeast(manual.maxOfOrNull { it.time } ?: 0L)
                 val payload = mapOf(
                     "access" to hasStorageAccess(),
-                    "total" to files.size,
-                    "newest" to (files.maxOfOrNull { it.lastModified() } ?: 0L),
+                    "total" to total,
+                    "newest" to newest,
                     "sdk" to Build.VERSION.SDK_INT,
                     "mode" to accessMode(),
+                    "tree" to (tree != null),
                     "sources" to counts.map { mapOf("app" to it.key, "count" to it.value) },
                     "dirs" to dirs,
                     "watching" to watchers.isNotEmpty(),
@@ -489,11 +720,30 @@ class MainActivity : FlutterActivity() {
             result.error("invalid", "missing path or name", null)
             return
         }
+        val mime = if (kind == "video") "video/mp4" else "image/jpeg"
+        if (path.startsWith("content:")) {
+            // SAF sources cannot be opened as files; stage a copy in cache first.
+            val ext = name.substringAfterLast('.', if (kind == "video") "mp4" else "jpg")
+            val temp = File(cacheDir, "az-status-${System.nanoTime()}.$ext")
+            Thread {
+                try {
+                    contentResolver.openInputStream(Uri.parse(path))?.use { input ->
+                        temp.outputStream().use { input.copyTo(it) }
+                    } ?: throw IOException("open failed")
+                    if (temp.length() == 0L) throw IOException("empty source")
+                    deliver(temp.absolutePath, name, mime, kind, result) { temp.delete() }
+                } catch (e: Exception) {
+                    temp.delete()
+                    runOnUiThread { result.error("storage", e.message ?: "copy failed", null) }
+                }
+            }.start()
+            return
+        }
         if (!hasStorageAccess()) {
             result.error("permission", "storage access needed", null)
             return
         }
-        deliver(path, name, if (kind == "video") "video/mp4" else "image/jpeg", kind, result)
+        deliver(path, name, mime, kind, result)
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receive(intent) }
@@ -502,5 +752,6 @@ class MainActivity : FlutterActivity() {
         const val REQUEST_STORAGE = 41
         const val REQUEST_READ = 42
         const val REQUEST_NOTIFY = 43
+        const val REQUEST_TREE = 44
     }
 }

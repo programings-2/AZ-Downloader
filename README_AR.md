@@ -1,7 +1,7 @@
 # AZ Downloader PRO
 
-الإصدار الحالي 0.9.5 لـ Android. تنزيل مباشر:
-`https://github.com/programings-2/AZ-Downloader/raw/main/dist/az-downloader-pro-0.9.5.apk`
+الإصدار الحالي 0.9.6 لـ Android. تنزيل مباشر:
+`https://github.com/programings-2/AZ-Downloader/raw/main/dist/az-downloader-pro-0.9.6.apk`
 
 بعد التثبيت: افتح تبويب «الحالات» واضغط «منح الصلاحية»، ثم فعّل «الوصول إلى جميع الملفات» للتطبيق.
  الواجهة عربية عند أول تشغيل، وتدعم الإنجليزية والمظهرين الداكن والفاتح. افتح **design/index.html** لمشاهدة الشاشات AZ-01 إلى AZ-27. يمكن فتح المعرض مباشرة بعد فك الضغط.

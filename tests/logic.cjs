@@ -283,6 +283,48 @@ run("AZ.blob=disk");
   assert.ok(empty.includes("أندرويد 34"), "diagnostics reports the Android level");
   assert.ok(empty.includes("الوصول إلى جميع الملفات"), "diagnostics reports the access model");
   assert.ok(empty.includes("انسخ تقرير الفحص"), "diagnostics can be copied off the device");
+  // Android 10 with targetSdk 36: the folder exists but scoped storage refuses to list it.
+  const blindInfo = {
+    access: true,
+    total: 0,
+    newest: 0,
+    sdk: 29,
+    mode: "storage",
+    tree: false,
+    watching: true,
+    sources: [],
+    dirs: [
+      { app: "whatsapp", path: "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/.Statuses", exists: true, readable: false, count: 0 },
+      { app: "business", path: "/storage/emulated/0/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses", exists: true, readable: false, count: 0 },
+    ],
+  };
+  run(
+    "AZ.host = async (op) => { if (op === 'statusInfo') return " +
+      JSON.stringify(blindInfo) +
+      "; if (op === 'statuses') return []; throw new Error('permission'); };",
+  );
+  await run("loadStatuses()");
+  const blind = nodesFor("#app").innerHTML;
+  assert.ok(blind.includes("أندرويد يمنع قراءته"), "unreadable folder is not reported as empty");
+  assert.ok(blind.includes('data-a="statusFolder"'), "the page offers the folder picker");
+  assert.ok(!blind.includes("لا توجد حالات الآن"), "an unreadable folder never claims zero statuses");
+  const treeInfo = Object.assign({}, blindInfo, {
+    tree: true,
+    total: 1,
+    sources: [{ app: "manual", count: 1 }],
+    dirs: blindInfo.dirs.concat([
+      { app: "manual", path: "content://tree/statuses", exists: true, readable: true, count: 1 },
+    ]),
+  });
+  run(
+    "AZ.host = async (op) => { if (op === 'statusInfo') return " +
+      JSON.stringify(treeInfo) +
+      "; if (op === 'statuses') return [{ path: 'content://tree/a.jpg', name: 'a.jpg', kind: 'image', time: 5, thumb: '', app: 'manual' }]; throw new Error('permission'); };",
+  );
+  await run("loadStatuses()");
+  const picked = nodesFor("#app").innerHTML;
+  assert.ok(!picked.includes("أندرويد يمنع قراءته"), "a chosen folder clears the warning");
+  assert.ok(picked.includes("content://tree/a.jpg"), "SAF statuses render like file ones");
   run("AZ.native = true; state.jobs = []; createJob({ title: 'clip', source: 's', options: [{ url: 'https://fixture.test/coast.mp4', ext: 'mp4', kind: 'video', size: 1, clean: null }] }, 0, true);");
   const jobId = run("state.jobs[0].id");
   run(

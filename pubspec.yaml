@@ -1,7 +1,7 @@
 name: az_downloader_pro
 description: Arabic-first AZ media download manager for Android and iOS.
 publish_to: none
-version: 0.9.5+17
+version: 0.9.6+18
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:
