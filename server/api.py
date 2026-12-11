@@ -144,12 +144,26 @@ def trim_memory():
                 store.pop(next(iter(store)))
 
 
+TOKEN_TTL = 6 * 3600
+
+
 def token_for(entry):
     key = entry.get("url") or f"{entry.get('page', '')}|{entry.get('format_id', '')}"
     digest = hashlib.sha256(key.encode()).hexdigest()[:24]
     with GUARD:
-        TOKENS[digest] = entry
+        TOKENS[digest] = (time.time(), entry)
     return digest
+
+
+def token_entry(digest):
+    with GUARD:
+        row = TOKENS.get(digest)
+        if not row:
+            return None
+        if time.time() - row[0] > TOKEN_TTL:
+            TOKENS.pop(digest, None)
+            return None
+        return row[1]
 
 
 def signed(path, entry, name):
@@ -777,8 +791,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
 
+    ALLOWED_ORIGINS = ("localhost", "127.0.0.1", "github.io", "all-hands.dev")
+
+    def origin_ok(self, origin):
+        if not origin:
+            return False
+        if origin == "null":
+            return True
+        host = urllib.parse.urlparse(origin).hostname or ""
+        host = host.lower()
+        if not host:
+            return False
+        if host in {"localhost", "127.0.0.1"}:
+            return True
+        own = (self.headers.get("Host") or "").split(":")[0].lower()
+        if own and host == own:
+            return True
+        return any(host == suffix or host.endswith("." + suffix) for suffix in self.ALLOWED_ORIGINS)
+
     def cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin") or ""
+        if self.origin_ok(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        else:
+            self.send_header("Access-Control-Allow-Origin", "null")
         self.send_header("Access-Control-Allow-Headers", "*")
         self.send_header(
             "Access-Control-Expose-Headers",
@@ -832,7 +869,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except Exception:
                 return self.send_json(422, {"error": "unsupported"})
         if parsed.path in ("/api/stream", "/api/img"):
-            entry = TOKENS.get((query.get("t") or [""])[0])
+            entry = token_entry((query.get("t") or [""])[0])
             if not entry:
                 return self.send_json(404, {"error": "invalid"})
             name = (query.get("n") or [""])[0]

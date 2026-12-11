@@ -3,6 +3,7 @@ package com.azstudio.az_downloader_pro
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -70,6 +71,8 @@ class MainActivity : FlutterActivity() {
                 "saveStatus" -> saveStatus(call, result)
                 "allFiles" -> result.success(openAllFiles())
                 "statusPick" -> pickStatusFolder(result)
+                "view" -> result.success(viewUri(call.argument<String>("uri")))
+                "shareUri" -> result.success(shareUri(call.argument<String>("uri"), call.argument<String>("name")))
                 "copy" -> {
                     val text = call.argument<String>("text").orEmpty()
                     val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -177,6 +180,7 @@ class MainActivity : FlutterActivity() {
     private fun publish(path: String, name: String, mime: String, kind: String): String {
         val src = File(path)
         if (!src.exists()) throw IOException("source file missing")
+        if (src.length() == 0L) throw IOException("empty source")
         val safe = safeName(name)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = when (kind) {
@@ -248,6 +252,37 @@ class MainActivity : FlutterActivity() {
         }
         requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), REQUEST_READ)
         return true
+    }
+
+    private fun viewUri(raw: String?): Boolean {
+        val uri = raw?.let { Uri.parse(it) } ?: return false
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, contentResolver.getType(uri) ?: "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return try {
+            startActivity(Intent.createChooser(intent, null))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun shareUri(raw: String?, name: String?): Boolean {
+        val uri = raw?.let { Uri.parse(it) } ?: return false
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = contentResolver.getType(uri) ?: "*/*"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (!name.isNullOrBlank()) putExtra(Intent.EXTRA_TITLE, name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = ClipData.newUri(contentResolver, name ?: "AZ", uri)
+        }
+        return try {
+            startActivity(Intent.createChooser(intent, name))
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private var treeResult: MethodChannel.Result? = null
@@ -622,7 +657,70 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        val seen = out.mapTo(HashSet()) { it.map["name"] as String }
+        for (item in mediaStoreStatuses()) {
+            if (item.name in seen) continue
+            out.add(
+                Row(
+                    null,
+                    item.uri,
+                    item.name.substringAfterLast('.').lowercase() == "mp4",
+                    mapOf(
+                        "path" to item.uri.toString(),
+                        "name" to item.name,
+                        "kind" to if (item.name.substringAfterLast('.').lowercase() == "mp4") "video" else "image",
+                        "size" to item.size,
+                        "time" to item.time,
+                        "app" to "media",
+                    ),
+                ),
+            )
+        }
         return out.sortedByDescending { it.map["time"] as Long }
+    }
+
+    private class MediaRow(val uri: Uri, val name: String, val size: Long, val time: Long)
+
+    // Last resort: MediaStore sometimes indexes a status the filesystem refuses to list.
+    private fun mediaStoreStatuses(): List<MediaRow> {
+        val out = ArrayList<MediaRow>()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return out
+        val collections = listOf(
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+        )
+        for (collection in collections) {
+            try {
+                val cols = arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.SIZE,
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                )
+                contentResolver.query(
+                    collection,
+                    cols,
+                    MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                    arrayOf("%.Statuses%"),
+                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC",
+                )?.use { c ->
+                    while (c.moveToNext() && out.size < 80) {
+                        val name = c.getString(1) ?: continue
+                        if (!isMediaName(name)) continue
+                        out.add(
+                            MediaRow(
+                                ContentUris.withAppendedId(collection, c.getLong(0)),
+                                name,
+                                c.getLong(2),
+                                c.getLong(3) * 1000,
+                            ),
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return out
     }
 
     private fun collectStatuses(): List<Map<String, Any?>> {

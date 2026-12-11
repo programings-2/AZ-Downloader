@@ -180,7 +180,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       final f = await transfers.file({'id': id, 'ext': ext});
       if (!await f.exists()) return null;
       final name = await transfers.displayName(id, ext) ?? '$id.$ext';
-      return await transfers.publish(f, name, ext);
+      final uri = await transfers.publish(f, name, ext);
+      if (uri != null) {
+        await transfers.remember(id, name, saved: uri);
+        if (transfers.saveSpace) await transfers.release({'id': id, 'ext': ext});
+      }
+      return uri;
     } catch (_) {
       return null;
     }
@@ -313,6 +318,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         case 'cleanTemp':
           result = await transfers.clean();
           break;
+        case 'prefs':
+          transfers.saveSpace = a['saveSpace'] == true;
+          result = true;
+          break;
+        case 'cleanCopies':
+          result = await transfers.releaseSaved();
+          break;
         case 'pause':
         case 'resume':
           final rec = await transfers.downloader.database.recordForId(a['id']);
@@ -339,7 +351,26 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           break;
         case 'play':
           final f = await transfers.file(a);
-          if (!await f.exists()) throw StateError('storage');
+          if (!await f.exists()) {
+            final saved = await transfers.savedFor(a['id'] as String);
+            if (saved == null) throw StateError('storage');
+            if (a['kind'] == 'image') {
+              if (!await transfers.view(saved)) throw StateError('storage');
+            } else if (mounted) {
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => LocalPlayer(
+                    null,
+                    a['kind'],
+                    a['name'],
+                    appearance.value.$2,
+                    saved: saved,
+                  ),
+                ),
+              );
+            }
+            break;
+          }
           final images = <File>[];
           if (a['kind'] == 'image') {
             await for (final file in f.parent.list()) {
@@ -367,6 +398,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           break;
         case 'share':
           final f = await transfers.file(a);
+          if (!await f.exists()) {
+            final saved = await transfers.savedFor(a['id'] as String);
+            if (saved == null || !await transfers.shareUri(saved, a['name'])) {
+              throw StateError('storage');
+            }
+            break;
+          }
           final safe = (a['name'] as String).replaceAll(
             RegExp(r'[^\w\u0600-\u06ff .-]'),
             '_',
@@ -386,6 +424,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         case 'delete':
           final f = await transfers.file(a);
           if (await f.exists()) await f.delete();
+          await transfers.forget(a['id'] as String);
           break;
         case 'licenses':
           showLicensePage(

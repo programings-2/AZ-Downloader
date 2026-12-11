@@ -25,6 +25,26 @@ void main() {
     store.client.close(force: true);
     await temp.delete(recursive: true);
   });
+  test('releases the private copy only when the gallery owns the file',
+      () async {
+    final dir = await Directory('${temp.path}/AZ').create(recursive: true);
+    final f = File('${dir.path}/abcdefgh12.mp4');
+    await f.writeAsBytes(List.filled(2048, 7));
+    await store.remember('abcdefgh12', 'clip.mp4');
+    expect(await store.release({'id': 'abcdefgh12', 'ext': 'mp4'}), 0,
+        reason: 'no gallery copy means the file stays');
+    expect(await f.exists(), isTrue);
+    await store.remember('abcdefgh12', 'clip.mp4', saved: 'content://media/1');
+    expect(await store.savedFor('abcdefgh12'), 'content://media/1');
+    expect(await store.release({'id': 'abcdefgh12', 'ext': 'mp4'}), 2048);
+    expect(await f.exists(), isFalse, reason: 'private copy is gone');
+    final index = await store.readIndex();
+    expect(index['abcdefgh12']['saved'], 'content://media/1',
+        reason: 'the gallery URI survives for playback');
+    await store.forget('abcdefgh12');
+    expect((await store.readIndex())['abcdefgh12'], isNull,
+        reason: 'deleting drops the index entry');
+  });
   test('requires HTTPS and refuses URL user information', () {
     expect(webUri('https://media.example/video.mp4').host, 'media.example');
     for (final u in [

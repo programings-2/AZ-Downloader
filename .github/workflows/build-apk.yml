@@ -19,8 +19,17 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: node tests/logic.cjs
       - run: flutter build apk --release
+      - name: Report the signing identity
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          echo "CI has no release keystore, so this APK is debug-signed." >> "$GITHUB_STEP_SUMMARY"
+          echo "Install it only after removing the dist build; it cannot update over a release install." >> "$GITHUB_STEP_SUMMARY"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | head -5 || true
       - uses: actions/upload-artifact@v4
         with:
-          name: az-downloader-pro-apk
+          name: az-downloader-pro-apk-debug-signed
           path: build/app/outputs/flutter-apk/app-release.apk

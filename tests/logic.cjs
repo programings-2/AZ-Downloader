@@ -354,6 +354,12 @@ run("AZ.blob=disk");
     !nodesFor("#app").innerHTML.includes("المجلدات التي نفحصها"),
     "web build shows no native folder diagnostics",
   );
+  run("AZ.native = true; page = 22; render();");
+  const settings = nodesFor("#app").innerHTML;
+  assert.ok(settings.includes('data-a="saveSpace"'), "settings expose the space-saving toggle");
+  assert.ok(settings.includes('data-a="cleanCopies"'), "settings can drop the duplicate copies");
+  assert.ok(settings.includes('data-a="serverUrl"'), "settings can point at another analysis server");
+  assert.ok(settings.includes("سيرفر التحليل"), "the server row is labelled");
   console.log(
     "PASS 56 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, statuses verdicts, live refresh and folder diagnostics (" +
       requests +

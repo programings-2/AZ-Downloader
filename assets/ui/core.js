@@ -207,6 +207,23 @@ const AZ = (() => {
       })();
     return apiBasePromise;
   }
+  function serverConfig() {
+    try {
+      return (localStorage.getItem("az-server") || "").replace(/\/+$/, "");
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function setServer(value) {
+    try {
+      const clean = String(value || "").trim().replace(/\/+$/, "");
+      if (clean) localStorage.setItem("az-server", clean);
+      else localStorage.removeItem("az-server");
+    } catch (_) {}
+    apiBasePromise = null;
+  }
+
   async function remote(input) {
     let base;
     let verdict = "";
@@ -423,6 +440,8 @@ const AZ = (() => {
   }
   return {
     warm,
+    serverConfig,
+    setServer,
     resolve,
     bind,
     unbind,

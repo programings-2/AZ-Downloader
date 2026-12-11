@@ -85,19 +85,91 @@ class Transfers {
     }
   }
 
-  Future<void> remember(String id, String name) async {
+  Future<void> remember(String id, String name, {String? saved}) async {
     final f = await indexFile();
     final data = await readIndex();
-    data[id] = name;
+    final prior = data[id];
+    final kept = prior is Map ? (prior['saved'] as String?) : null;
+    data[id] = {'name': name, 'saved': saved ?? kept};
     await f.writeAsString(jsonEncode(data), flush: true);
   }
 
+  Future<void> forget(String id) async {
+    final f = await indexFile();
+    final data = await readIndex();
+    if (data.remove(id) == null) return;
+    await f.writeAsString(jsonEncode(data), flush: true);
+  }
+
+  /// Name recorded for a task, tolerating the plain-string index written before 0.9.7.
+  String? rawName(dynamic entry) =>
+      entry is Map ? entry['name'] as String? : entry as String?;
+
+  Future<String?> savedFor(String id) async {
+    final entry = (await readIndex())[id];
+    if (entry is! Map) return null;
+    final saved = entry['saved'] as String?;
+    return saved == null || saved.isEmpty ? null : saved;
+  }
+
   Future<String?> displayName(String id, String ext) async {
-    final raw = (await readIndex())[id] as String?;
+    final raw = rawName((await readIndex())[id]);
     if (raw == null || raw.trim().isEmpty) return null;
     final base = raw.replaceAll(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '').trim();
     if (base.isEmpty) return null;
     return '$base.$ext';
+  }
+
+  /// Drops the private copy once the gallery owns the file. Returns the bytes freed.
+  Future<bool> view(String uri) async {
+    try {
+      return await media.invokeMethod<bool>('view', {'uri': uri}) ?? false;
+    } on PlatformException catch (e) {
+      throw StateError(e.code);
+    } on MissingPluginException {
+      throw StateError('unsupported');
+    }
+  }
+
+  Future<bool> shareUri(String uri, String name) async {
+    try {
+      return await media.invokeMethod<bool>('shareUri', {'uri': uri, 'name': name}) ??
+          false;
+    } on PlatformException catch (e) {
+      throw StateError(e.code);
+    } on MissingPluginException {
+      throw StateError('unsupported');
+    }
+  }
+
+  Future<int> release(Json a) async {
+    final f = await file(a);
+    if (await savedFor(a['id'] as String) == null) return 0;
+    if (!await f.exists()) return 0;
+    final size = await f.length();
+    try {
+      await f.delete();
+    } catch (_) {
+      return 0;
+    }
+    return size;
+  }
+
+  Future<int> releaseSaved() async {
+    final data = await readIndex();
+    var freed = 0;
+    for (final entry in data.entries) {
+      if (entry.value is! Map) continue;
+      final ext = (entry.value['name'] as String? ?? '')
+          .split('.')
+          .last
+          .toLowerCase();
+      if (!extensions.contains(ext)) continue;
+      try {
+        freed += await release({'id': entry.key, 'ext': ext});
+      } catch (_) {}
+    }
+    return freed;
   }
 
   Future<bool> looksLikeMarkup(File f) async {
@@ -183,6 +255,8 @@ class Transfers {
       throw StateError('unsupported');
     }
   }
+
+  bool saveSpace = false;
 
   Future<dynamic> request(Json a) async {
     final method = a['method'];
@@ -303,6 +377,21 @@ class Transfers {
           'status': 'complete',
           'progress': 1,
           'size': await entry.length(),
+        };
+      }
+    }
+    final index = await readIndex();
+    for (final entry in index.entries) {
+      final saved = entry.value is Map ? entry.value['saved'] as String? : null;
+      final row = result[entry.key];
+      if (row is Map) {
+        if (saved != null) row['saved'] = saved;
+      } else if (saved != null) {
+        // Released to the gallery: the private copy is gone but the file still exists.
+        result[entry.key] = {
+          'status': 'complete',
+          'progress': 1,
+          'saved': saved,
         };
       }
     }

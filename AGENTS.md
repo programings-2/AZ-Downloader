@@ -222,3 +222,24 @@ Report from a real device:
 - SAF rows carry `app: "manual"` and `path: content://…`; `saveStatus` stages content URIs in
   `cacheDir` before `deliver()` and deletes the copy afterwards, and the temp file is checked for zero
   length before publishing.
+
+## 0.9.7: the remaining audit gaps
+
+- **Double storage.** A finished task lived twice: `app_flutter/AZ/<id>.<ext>` and the gallery copy.
+  The index (`AZ/.index.json`) now stores `{"name":…, "saved":"content://…"}` per task and still reads
+  the plain-string values written before 0.9.7. `release()` deletes the private copy only when a
+  gallery URI exists, `releaseSaved()` sweeps them all, and the `saveSpace` pref (sent from JS at boot
+  and on toggle) makes it automatic after a publish.
+  Playback must not break: `restore()` re-lists released items from the index, `play` falls back to
+  `VideoPlayerController.contentUri` for video and the system viewer for images, and `share` falls
+  back to the `shareUri` channel op. `delete` also drops the index entry.
+- **Empty files.** `publish()` refuses a zero-length source, so a truncated download cannot land in the
+  gallery as a valid file.
+- **Tokens.** `TOKENS[digest]` is now `(created, entry)` with `TOKEN_TTL` (6 h); `token_entry()` evicts
+  on read. Any new reader must go through `token_entry`, not `TOKENS`.
+- **CORS.** `cors()` reflects `Origin` only for the app's own hosts (same host, localhost, github.io,
+  all-hands.dev, `null` for the file:// shell) and answers `null` otherwise. `*.github.io.evil.com`
+  must stay refused — the suffix check uses `host == suffix or host.endswith("." + suffix)`.
+- **CI.** The workflow runs analyze + tests before building and names the artifact
+  `…-debug-signed`, because no release keystore exists in Actions.
+- `tests/requirements.txt` pins Playwright for `tests/check.py`, which still cannot run here.

@@ -26,6 +26,7 @@ const defaults = {
   wifi: false,
   clean: false,
   dateNames: false,
+  saveSpace: false,
 };
 const state = {
   ...defaults,
@@ -38,7 +39,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(rest));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.6";
+const VERSION = "0.9.7";
 const sections = [5, 13, 10, 28, 25],
   navIcons = ["House", "Globe", "Download", "Camera", "Ellipsis"],
   navLabels = { 28: ["الحالات", "Statuses"] };
@@ -1213,6 +1214,12 @@ function settings() {
       on(state.dateNames),
       "dateNames",
     ) +
+    row(
+      "HardDrive",
+      t("وفّر المساحة بعد الحفظ", "Free space after saving"),
+      on(state.saveSpace),
+      "saveSpace",
+    ) +
     (AZ.native
       ? row(
           "Trash2",
@@ -1222,8 +1229,23 @@ function settings() {
             "Abandoned local sample fragments",
           ),
           "cleanTemp",
+        ) +
+        row(
+          "Eraser",
+          t("حذف نسخ التطبيق", "Delete app copies"),
+          t(
+            "يُبقي ملفات الاستوديو ويحرّر المساحة المكررة",
+            "Keeps the gallery files, frees the duplicates",
+          ),
+          "cleanCopies",
         )
       : "") +
+    row(
+      "Server",
+      t("سيرفر التحليل", "Analysis server"),
+      AZ.serverConfig() || t("تلقائي", "Automatic"),
+      "serverUrl",
+    ) +
     '<div class="section"><h2>' + t("التطبيق", "App") + "</h2></div>" +
     row("Download", title(10), "", "nav", 10) +
     row("Info", title(24), "", "nav", 24)
@@ -2609,6 +2631,34 @@ async function handle(a, v) {
     case "clean":
       state[a] = !state[a];
       break;
+    case "saveSpace":
+      state.saveSpace = !state.saveSpace;
+      if (AZ.native) await AZ.host("prefs", { saveSpace: state.saveSpace });
+      break;
+    case "cleanCopies": {
+      try {
+        const freed = await AZ.host("cleanCopies");
+        toast(
+          freed > 0
+            ? t("حُرّر ", "Freed ") + Math.round(freed / 1048576) + " MB"
+            : t("لا نسخ مكررة", "No duplicate copies"),
+        );
+      } catch (e) {
+        toast(t("تعذّر الحذف", "Could not delete"));
+      }
+      return;
+    }
+    case "serverUrl": {
+      const val = await dialog(t("عنوان سيرفر التحليل", "Analysis server URL"), {
+        value: AZ.serverConfig(),
+        confirmText: t("حفظ", "Save"),
+      });
+      if (val === null) return;
+      AZ.setServer(val);
+      toast(t("سيُستخدم عند التحليل القادم", "Used for the next analysis"));
+      render();
+      return;
+    }
     case "parallel":
     case "retries": {
       const val = await dialog(
@@ -2691,6 +2741,7 @@ document.addEventListener("keydown", (e) => {
 async function boot() {
   render();
   if (AZ.native) {
+    AZ.host("prefs", { saveSpace: state.saveSpace }).catch(() => {});
     try {
       const records = await AZ.host("restore");
       for (const j of state.jobs.filter((x) => x.status === "running")) {

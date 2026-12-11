@@ -12,8 +12,12 @@ class LocalPlayer extends StatefulWidget {
     this.ar, {
     super.key,
     this.images = const [],
+    this.saved,
   });
-  final File file;
+  final File? file;
+
+  /// Gallery URI used when the private copy has been released.
+  final String? saved;
   final String kind, name;
   final bool ar;
   final List<File> images;
@@ -28,10 +32,13 @@ class _LocalPlayerState extends State<LocalPlayer> {
   @override
   void initState() {
     super.initState();
-    final index = widget.images.indexWhere((f) => f.path == widget.file.path);
+    final index = widget.images.indexWhere((f) => f.path == widget.file?.path);
     pages = PageController(initialPage: index < 0 ? 0 : index);
     if (widget.kind != 'image') {
-      media = VideoPlayerController.file(widget.file);
+      final uri = widget.saved;
+      media = uri != null
+          ? VideoPlayerController.contentUri(Uri.parse(uri))
+          : VideoPlayerController.file(widget.file!);
       initialize();
     }
   }
@@ -56,7 +63,9 @@ class _LocalPlayerState extends State<LocalPlayer> {
   @override
   Widget build(BuildContext context) {
     final p = media;
-    final files = widget.images.isEmpty ? [widget.file] : widget.images;
+    final files = widget.images.isNotEmpty
+        ? widget.images
+        : [if (widget.file != null) widget.file!];
     return Scaffold(
       appBar: AppBar(title: Text(widget.name)),
       body: SafeArea(
