@@ -134,11 +134,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     channel.setMethodCallHandler((call) async {
       if (call.method == 'incoming' && ready) await incoming();
     });
-    Transfers.media.setMethodCallHandler((call) async {
-      if (call.method == 'statusesChanged' && ready) {
-        await js('azStatusesChanged', const []);
-      }
-    });
     ui.loadFlutterAsset('assets/ui/index.html');
   }
 
@@ -296,24 +291,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           await started;
           result = await transfers.restore();
           break;
-        case 'statuses':
-          result = await transfers.statuses();
-          break;
-        case 'statusInfo':
-          result = await transfers.statusInfo();
-          break;
-        case 'saveStatus':
-          result = await transfers.saveStatus(a);
-          break;
         case 'copy':
           await Transfers.media.invokeMethod('copy', {'text': a['text'] ?? ''});
           result = true;
-          break;
-        case 'statusPermission':
-          result = await transfers.requestAllFiles();
-          break;
-        case 'statusPick':
-          result = await transfers.pickStatusFolder();
           break;
         case 'cleanTemp':
           result = await transfers.clean();

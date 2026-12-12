@@ -180,7 +180,7 @@ run("AZ.blob=disk");
   const frames = process.argv[2];
   if (frames) fs.mkdirSync(frames, { recursive: true });
   for (const theme of ["light", "dark"])
-    for (let n = 1; n <= 28; n++) {
+    for (let n = 1; n <= 27; n++) {
       run("designFrame(" + n + ",'" + theme + "')");
       assert.ok(nodesFor("#app").innerHTML.includes("<main"));
       if (frames)
@@ -191,140 +191,9 @@ run("AZ.blob=disk");
     }
   run("page = 5; render();");
   const nav = nodesFor("#app").innerHTML;
-  assert.ok(nav.includes(">الحالات<"), "statuses tab sits in the bottom bar");
+  assert.ok(!nav.includes(">الحالات<"), "the statuses tab is gone");
+  assert.ok(!nav.includes('data-v="28"'), "page 28 left the router");
   assert.ok(!nav.includes(">المكتبة<"), "library left the bottom bar");
-  assert.ok(nav.includes('data-a="nav" data-v="28"'), "statuses tab routes to page 28");
-  const verdicts = [
-    [{ list: [], info: { access: false, sources: [] }, error: "permission" }, "الصلاحية ناقصة"],
-    [{ list: [], info: { access: true, sources: [] }, error: "" }, "لم يُعثر على واتساب"],
-    [{ list: [], info: { access: true, sources: [{ app: "whatsapp", count: 0 }] }, error: "" }, "لا توجد حالات الآن"],
-    [
-      {
-        list: [
-          { path: "/wa/a.jpg", name: "a.jpg", kind: "image", time: 1, thumb: "" },
-          { path: "/wa/b.mp4", name: "b.mp4", kind: "video", time: 2, thumb: "" },
-        ],
-        info: { access: true, sources: [{ app: "whatsapp", count: 2 }] },
-        error: "",
-      },
-      "جاهز — 2 حالة قابلة للحفظ",
-    ],
-  ];
-  run("AZ.native = true; page = 28;");
-  for (const [status, text] of verdicts) {
-    run("state.statuses = " + JSON.stringify(status) + "; render();");
-    const html = nodesFor("#app").innerHTML;
-    assert.ok(html.includes("wstatus"), "statuses verdict card renders");
-    assert.ok(html.includes(text), "statuses verdict: " + text);
-  }
-  const ready = nodesFor("#app").innerHTML;
-  assert.equal((ready.match(/class="wcell/g) || []).length, 2);
-  assert.ok(ready.includes("حفظ الكل (2)"), "save-all carries the count");
-
-  const live = [
-    { path: "/wa/a.jpg", name: "a.jpg", kind: "image", time: 1, thumb: "" },
-    { path: "/wa/b.mp4", name: "b.mp4", kind: "video", time: 2, thumb: "" },
-  ];
-  const info = {
-    access: true,
-    watching: true,
-    sdk: 34,
-    mode: "allfiles",
-    sources: [{ app: "whatsapp", count: 2 }],
-    dirs: [
-      {
-        app: "whatsapp",
-        path: "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/.Statuses",
-        exists: true,
-        readable: true,
-        count: 2,
-      },
-    ],
-  };
-  run(
-    "AZ.host = async (op) => { if (op === 'statusInfo') return Object.assign({}, " +
-      JSON.stringify(info) +
-      ", { total: globalThis.__live.length, newest: globalThis.__live.reduce((m, x) => Math.max(m, x.time), 0) }); if (op === 'statuses') { globalThis.__scans = (globalThis.__scans || 0) + 1; return globalThis.__live; } throw new Error('permission'); };",
-  );
-  run("globalThis.__live = " + JSON.stringify(live) + "; globalThis.__scans = 0;");
-  await run("loadStatuses()");
-  assert.equal(run("state.statuses.list.length"), 2, "full scan fills the grid");
-  const scanned = nodesFor("#app").innerHTML;
-  assert.ok(scanned.includes("مباشر"), "live marker shows while watching");
-  assert.ok(!scanned.includes("المجلدات التي نفحصها"), "ready state stays clean");
-  run("statusPicked = new Set(['/wa/a.jpg'])");
-  const scans = run("globalThis.__scans");
-  await run("loadStatuses(true)");
-  assert.equal(run("state.statuses.list.length"), 2, "quiet scan keeps the grid");
-  assert.equal(run("statusPicked.has('/wa/a.jpg')"), true, "selection survives refresh");
-  assert.equal(run("globalThis.__scans"), scans, "unchanged folder skips the expensive scan");
-  run(
-    "globalThis.__live = " +
-      JSON.stringify(live.concat([{ path: "/wa/c.jpg", name: "c.jpg", kind: "image", time: 3, thumb: "" }])) +
-      ";",
-  );
-  await run("loadStatuses(true)");
-  assert.equal(run("state.statuses.list.length"), 3, "new status appears without a manual refresh");
-  assert.equal(run("globalThis.__scans"), scans + 1, "changed folder triggers one scan");
-  run(
-    "globalThis.__live = " +
-      JSON.stringify(live) +
-      ";",
-  );
-  await run("loadStatuses(true)");
-  assert.equal(run("statusPicked.size"), 1, "saved-but-gone statuses leave the selection");
-  run("globalThis.__live = [];");
-  await run("loadStatuses(true)");
-  const empty = nodesFor("#app").innerHTML;
-  assert.ok(empty.includes("لا توجد حالات الآن"), "empty verdict after the statuses expire");
-  assert.ok(empty.includes("كيف ينزل الحفظ"), "steps explain the flow when empty");
-  assert.ok(empty.includes("المجلدات التي نفحصها"), "diagnostics list renders when empty");
-  assert.ok(empty.includes("Android/media/com.whatsapp/WhatsApp/Media/.Statuses"), "diagnostics names the folder");
-  assert.ok(empty.includes("أندرويد 34"), "diagnostics reports the Android level");
-  assert.ok(empty.includes("الوصول إلى جميع الملفات"), "diagnostics reports the access model");
-  assert.ok(empty.includes("انسخ تقرير الفحص"), "diagnostics can be copied off the device");
-  // Android 10 with targetSdk 36: the folder exists but scoped storage refuses to list it.
-  const blindInfo = {
-    access: true,
-    total: 0,
-    newest: 0,
-    sdk: 29,
-    mode: "storage",
-    tree: false,
-    watching: true,
-    sources: [],
-    dirs: [
-      { app: "whatsapp", path: "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/.Statuses", exists: true, readable: false, count: 0 },
-      { app: "business", path: "/storage/emulated/0/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses", exists: true, readable: false, count: 0 },
-    ],
-  };
-  run(
-    "AZ.host = async (op) => { if (op === 'statusInfo') return " +
-      JSON.stringify(blindInfo) +
-      "; if (op === 'statuses') return []; throw new Error('permission'); };",
-  );
-  await run("loadStatuses()");
-  const blind = nodesFor("#app").innerHTML;
-  assert.ok(blind.includes("أندرويد يمنع قراءته"), "unreadable folder is not reported as empty");
-  assert.ok(blind.includes('data-a="statusFolder"'), "the page offers the folder picker");
-  assert.ok(!blind.includes("لا توجد حالات الآن"), "an unreadable folder never claims zero statuses");
-  const treeInfo = Object.assign({}, blindInfo, {
-    tree: true,
-    total: 1,
-    sources: [{ app: "manual", count: 1 }],
-    dirs: blindInfo.dirs.concat([
-      { app: "manual", path: "content://tree/statuses", exists: true, readable: true, count: 1 },
-    ]),
-  });
-  run(
-    "AZ.host = async (op) => { if (op === 'statusInfo') return " +
-      JSON.stringify(treeInfo) +
-      "; if (op === 'statuses') return [{ path: 'content://tree/a.jpg', name: 'a.jpg', kind: 'image', time: 5, thumb: '', app: 'manual' }]; throw new Error('permission'); };",
-  );
-  await run("loadStatuses()");
-  const picked = nodesFor("#app").innerHTML;
-  assert.ok(!picked.includes("أندرويد يمنع قراءته"), "a chosen folder clears the warning");
-  assert.ok(picked.includes("content://tree/a.jpg"), "SAF statuses render like file ones");
   run("AZ.native = true; state.jobs = []; createJob({ title: 'clip', source: 's', options: [{ url: 'https://fixture.test/coast.mp4', ext: 'mp4', kind: 'video', size: 1, clean: null }] }, 0, true);");
   const jobId = run("state.jobs[0].id");
   run(
@@ -345,14 +214,10 @@ run("AZ.blob=disk");
   );
   assert.equal(run("state.jobs[0].status"), "done", "a saved task completes");
 
-  run("AZ.native = false; page = 28; state.statuses = { list: [], info: null, loading: false, error: '' }; render();");
+  run("AZ.native = false; page = 5; render();");
   assert.ok(
-    nodesFor("#app").innerHTML.includes("المتابعة من التطبيق فقط"),
-    "web build explains that statuses need the app",
-  );
-  assert.ok(
-    !nodesFor("#app").innerHTML.includes("المجلدات التي نفحصها"),
-    "web build shows no native folder diagnostics",
+    !nodesFor("#app").innerHTML.includes("الحالات"),
+    "the web build offers no statuses entry point",
   );
   run("AZ.native = true; page = 22; render();");
   const settings = nodesFor("#app").innerHTML;
@@ -361,7 +226,7 @@ run("AZ.blob=disk");
   assert.ok(settings.includes('data-a="serverUrl"'), "settings can point at another analysis server");
   assert.ok(settings.includes("سيرفر التحليل"), "the server row is labelled");
   console.log(
-    "PASS 56 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, statuses verdicts, live refresh and folder diagnostics (" +
+    "PASS 54 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, space-saving settings and no statuses entry (" +
       requests +
       " fixture requests).",
   );

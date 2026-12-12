@@ -243,3 +243,30 @@ Report from a real device:
 - **CI.** The workflow runs analyze + tests before building and names the artifact
   `…-debug-signed`, because no release keystore exists in Actions.
 - `tests/requirements.txt` pins Playwright for `tests/check.py`, which still cannot run here.
+
+## 0.9.8: the statuses tab is gone
+
+Saving WhatsApp statuses was removed at the user's request — code, UI and permissions.
+- JS: `statusesPage`, `statusBanner`, `statusDirsBlock`, `pollStatuses`, `loadStatuses`,
+  `saveStatuses`, `state.statuses`, `statusPicked`, the `status*` action cases, page 28 and the
+  fifth tab are deleted; `sections` is `[5, 13, 10, 25]` and the nav renders `title(n)` directly.
+- Dart: `statuses`, `statusInfo`, `saveStatus`, `requestAllFiles`, `pickStatusFolder` and the
+  `statusesChanged` handler are gone. `view`, `shareUri`, `copy` and `save` remain — the download
+  flow depends on them.
+- Kotlin: every FileObserver, SAF tree walk, MediaStore status scan, thumbnail encoder and
+  `allFiles`/`statusPick` op is removed; `hasStorageAccess` went with them because `save()` only
+  needs `needsLegacyPermission()` (pre-Q). `startStatusWatch`/`stopStatusWatch` calls in
+  `onResume`/`onDestroy` and the `REQUEST_READ` branch were removed too — leaving either behind
+  breaks `compileReleaseKotlin`.
+- Manifest: `MANAGE_EXTERNAL_STORAGE` and `READ_EXTERNAL_STORAGE` deleted. Only
+  `WRITE_EXTERNAL_STORAGE` (maxSdk 28) stays, for pre-Q saves.
+- Tests: `logic.cjs` renders 27 pages (54 compositions) and asserts the tab and page 28 are gone.
+- Trimming `MainActivity.kt` with line ranges needs care: the file ends
+  `<uses-permission …/></manifest>` on one line, so a `sed` delete can swallow the closing tag.
+
+### Push blocker (2026-12-11)
+
+`$GITHUB_TOKEN` in this environment is a GitHub App user token (`ghu_`) with read-only
+access: `git push` returns 403 and `POST /git/blobs` returns "Resource not accessible by
+integration". The classic PAT that used to sit in the remote URL no longer works. Build and
+commit locally; the user must push or supply a token with `repo`/contents-write.
