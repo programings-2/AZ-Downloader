@@ -1713,7 +1713,7 @@ async function transfer(j) {
         j.progress = total ? count / total : 0;
         lastBytes = count;
         last = now;
-        changed();
+        if (!paint(j)) changed();
       }
     }
     if (
