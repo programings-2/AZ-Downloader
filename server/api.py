@@ -1089,6 +1089,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             runtimes = [r for r in ("deno", "node") if shutil.which(r)]
             return self.send_json(200, {
                 "ok": True,
+                "rev": (os.environ.get("RENDER_GIT_COMMIT") or "")[:7],
                 "ytdlp": yt_dlp.version.__version__,
                 "js": runtimes,
                 "cookies": cookie_lines(cookie_file()),
