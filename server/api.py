@@ -894,7 +894,7 @@ def ffmpeg_remux(entry, path):
         "-movflags",
         "+faststart",
     ]
-    for tail in (["-bsf:a", "aac_adtstoasc"], []):
+    for tail in (["-bsf:a", "aac_adtstoasc"], [], ["-map", "0"]):
         try:
             subprocess.run(
                 base + tail + [path], check=True, timeout=900, capture_output=True
@@ -1189,8 +1189,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 pass
         try:
             path = local_file(entry)
-        except Exception:
-            return self.send_json(502, {"error": "network"})
+        except Exception as exc:
+            return self.send_json(
+                502, {"error": "network", "detail": str(exc)[:200]}
+            )
         self.stream_local(path, rng, ctype)
 
     def stream_remote(self, entry, rng, ctype):
