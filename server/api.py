@@ -337,7 +337,7 @@ def pick_formats(info, name, page):
             "protocol": fmt.get("protocol") or "",
             "ext": "mp4" if merge else ext,
             "size": size,
-            "expect_audio": bool(audio),
+            "expect_audio": bool(audio) or merge or is_manifest(fmt),
         }
         options.append(
             {
@@ -986,9 +986,20 @@ def local_file(entry):
                 ydl.download([entry["page"]])
             return place_output(path)
 
+        failure = None
         try:
             ok = fetch()
-        except Exception:
+        except Exception as exc:
+            failure = exc
+            ok = False
+            # A pinned format id can be DRM protected or gone; the generic selector
+            # lets yt-dlp choose a working pair instead of failing outright.
+            opts["format"] = "bestvideo+bestaudio/best"
+            try:
+                ok = fetch()
+            except Exception as exc2:
+                failure = exc2
+        if not ok:
             # Remuxing a manifest directly is a last resort: it can keep only the
             # video track, so it never runs when the source is known to carry audio.
             if (
@@ -997,7 +1008,7 @@ def local_file(entry):
                 and ffmpeg_remux(entry, path)
             ):
                 return path
-            raise
+            raise ValueError(str(failure or "download failed")[:180])
         if ok and entry.get("expect_audio") and not has_audio(path):
             os.remove(path)
             opts["format"] = "bestvideo+bestaudio/best"
