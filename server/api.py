@@ -131,6 +131,11 @@ def base_opts():
     proxy = os.environ.get("YT_PROXY", "").strip()
     if proxy:
         opts["proxy"] = proxy
+    try:
+        import curl_cffi  # noqa: F401
+        opts["impersonate"] = "chrome"
+    except Exception:
+        pass
     return opts
 
 
@@ -332,6 +337,7 @@ def pick_formats(info, name, page):
             "protocol": fmt.get("protocol") or "",
             "ext": "mp4" if merge else ext,
             "size": size,
+            "expect_audio": bool(audio),
         }
         options.append(
             {
@@ -917,6 +923,37 @@ def usable_file(path):
         return False
 
 
+def has_audio(path):
+    probe = shutil.which("ffprobe")
+    if not probe:
+        return True
+    try:
+        out = subprocess.run(
+            [probe, "-v", "error", "-select_streams", "a",
+             "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=30,
+        ).stdout
+    except Exception:
+        return True
+    return "audio" in out
+
+
+def place_output(path):
+    if usable_file(path):
+        return True
+    prefix = os.path.basename(path).rsplit(".", 1)[0]
+    for name in os.listdir(CACHE_DIR):
+        if not name.startswith(prefix + "."):
+            continue
+        if name.endswith((".part", ".ytdl", ".temp")):
+            continue
+        src = os.path.join(CACHE_DIR, name)
+        if usable_file(src):
+            os.replace(src, path)
+            return True
+    return False
+
+
 def local_file(entry):
     key = hashlib.sha256(
         (entry["url"] + str(entry.get("format_id", ""))).encode()
@@ -943,32 +980,33 @@ def local_file(entry):
         if selector:
             opts["format"] = selector
         opts["merge_output_format"] = "mp4"
-        try:
+
+        def fetch():
             with yt_dlp.YoutubeDL(opts) as ydl:
                 ydl.download([entry["page"]])
+            return place_output(path)
+
+        try:
+            ok = fetch()
         except Exception:
-            # DASH/HLS manifests often carry the audio as a separate rendition, so
-            # yt-dlp has to build the file. Remuxing the manifest directly is only a
-            # last resort and can leave the result without sound.
+            # Remuxing a manifest directly is a last resort: it can keep only the
+            # video track, so it never runs when the source is known to carry audio.
             if (
-                entry.get("manifest") or "m3u8" in (entry.get("protocol") or "")
-            ) and ffmpeg_remux(entry, path):
+                not entry.get("expect_audio")
+                and (entry.get("manifest") or "m3u8" in (entry.get("protocol") or ""))
+                and ffmpeg_remux(entry, path)
+            ):
                 return path
             raise
-        if not usable_file(path):
-            prefix = os.path.basename(path).rsplit(".", 1)[0]
-            found = [
-                os.path.join(CACHE_DIR, n)
-                for n in os.listdir(CACHE_DIR)
-                if n.startswith(prefix + ".")
-                and not n.endswith((".part", ".ytdl", ".temp"))
-                and usable_file(os.path.join(CACHE_DIR, n))
-            ]
-            if not found:
-                if os.path.exists(path):
-                    os.remove(path)
-                raise ValueError("download failed")
-            os.replace(found[0], path)
+        if ok and entry.get("expect_audio") and not has_audio(path):
+            os.remove(path)
+            opts["format"] = "bestvideo+bestaudio/best"
+            ok = fetch()
+            if ok and not has_audio(path):
+                os.remove(path)
+                ok = False
+        if not ok:
+            raise ValueError("download failed")
         return path
 
 
