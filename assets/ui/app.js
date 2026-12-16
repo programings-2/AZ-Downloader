@@ -36,7 +36,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(state));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.9";
+const VERSION = "0.9.10";
 const sections = [5, 13, 10, 25],
   navIcons = ["House", "Globe", "Download", "Ellipsis"];
 const titles = [
@@ -680,8 +680,8 @@ function jobCard(j) {
         '%"></i></div><div class="jmeta"><b class="num" data-pct="' +
         esc(j.id) +
         '">' +
-        progress +
-        '%</b><span data-speed="' +
+        (j.option.prepare && !progress ? t("يُجهَّز", "Preparing") : progress + "%") +
+        '</b><span data-speed="' +
         esc(j.id) +
         '">' +
         (j.speed ? " · " + bytes(j.speed) + "/s" : "") +
@@ -1637,7 +1637,9 @@ function paint(j) {
   const p = Math.max(0, Math.min(100, Math.round(100 * (j.progress || 0))));
   bar.style.width = p + "%";
   const pct = document.querySelector('[data-pct="' + j.id + '"]');
-  if (pct) pct.textContent = p + "%";
+  if (pct)
+    pct.textContent =
+      j.progress > 0 || !j.option.prepare ? p + "%" : t("يُجهَّز", "Preparing");
   const speed = document.querySelector('[data-speed="' + j.id + '"]');
   if (speed) speed.textContent = j.speed ? " · " + bytes(j.speed) + "/s" : "";
   return true;

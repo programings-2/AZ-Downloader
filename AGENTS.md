@@ -352,3 +352,13 @@ the bar reaches 42%, and that only navigation adds the `enter` class.
 
 Version 0.9.9 (versionCode 21). Built with `/workspace/flutter-sdk/flutter` and
 `/workspace/tools/android-sdk`, signed by `android/az-release.jks`.
+
+## 0.9.10
+- Merged picks no longer go through ffmpeg_remux: remuxing a manifest kept only the
+  video track, which is where the silent videos came from.
+- Progressive and silent variants are both offered, and the muxed one wins a height
+  tie, so a download never loses its audio.
+- HLS/DASH variants are deprioritised when the site exposes a plain https stream, and
+  every option reports `prepare` so the app shows "يُجهّز" instead of a stuck 0%.
+- Cached media under 1 KB is deleted instead of served; a failed fetch used to leave a
+  tiny file that every later request happily returned.

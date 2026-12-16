@@ -253,15 +253,33 @@ def pick_formats(info, name, page):
     is_video = lambda f: (f.get("vcodec") != "none") and (
         (f.get("ext") or "").lower() in VIDEO_EXT
     )
-    progressive = [
-        f for f in formats if is_video(f) and f.get("acodec") != "none" and usable(f)
-    ]
-    full = progressive or [f for f in formats if is_video(f) and usable(f)]
+    is_manifest = lambda f: "m3u8" in (f.get("protocol") or "") or "dash" in (
+        f.get("protocol") or ""
+    )
+    has_audio = lambda f: bool(f.get("acodec")) and f.get("acodec") != "none"
+    progressive = [f for f in formats if is_video(f) and has_audio(f) and usable(f)]
+    videos = [f for f in formats if is_video(f) and usable(f)]
+    # Keep the muxed stream next to the silent high-resolution ones so a pick never
+    # silently drops the audio track.
+    full = progressive + [f for f in videos if not has_audio(f)]
     clean = [f for f in full if is_clean(f)]
     watermarked = [f for f in full if not is_clean(f)]
     pool = clean or full
     compatible = [f for f in pool if codec_rank(f) == 0]
     pool = compatible or pool
+    # HLS/DASH variants must be generated server-side before a byte can be sent,
+    # so a plain https stream wins whenever the site offers one.
+    direct = [f for f in pool if not is_manifest(f)]
+    pool = direct or pool
+    audio = [
+        f
+        for f in formats
+        if f.get("vcodec") == "none"
+        and has_audio(f)
+        and (f.get("ext") or "").lower() in AUDIO_EXT
+        and usable(f)
+    ]
+    best_audio = max(audio, key=lambda f: (f.get("abr") or 0), default=None)
     def best_by_height(cands):
         table = {}
         for fmt in cands:
@@ -270,10 +288,12 @@ def pick_formats(info, name, page):
             if current is None:
                 table[height] = fmt
             elif (
+                0 if has_audio(fmt) else 1,
                 codec_rank(fmt),
                 -(fmt.get("preference") or 0),
                 -(fmt.get("tbr") or 0),
             ) < (
+                0 if has_audio(current) else 1,
                 codec_rank(current),
                 -(current.get("preference") or 0),
                 -(current.get("tbr") or 0),
@@ -294,7 +314,12 @@ def pick_formats(info, name, page):
     options = []
     for height, fmt in picks[:5]:
         ext = (fmt.get("ext") or "mp4").lower()
-        merge = fmt.get("acodec") == "none"
+        merge = not has_audio(fmt)
+        size = int(fmt.get("filesize") or fmt.get("filesize_approx") or 0)
+        if merge and best_audio:
+            size += int(
+                best_audio.get("filesize") or best_audio.get("filesize_approx") or 0
+            )
         entry = {
             "url": fmt.get("url") or "",
             "headers": format_headers(fmt, page),
@@ -306,7 +331,7 @@ def pick_formats(info, name, page):
             "merge": merge,
             "protocol": fmt.get("protocol") or "",
             "ext": "mp4" if merge else ext,
-            "size": int(fmt.get("filesize") or fmt.get("filesize_approx") or 0),
+            "size": size,
         }
         options.append(
             {
@@ -316,18 +341,11 @@ def pick_formats(info, name, page):
                 "kind": "video",
                 "size": entry["size"],
                 "clean": is_clean(fmt),
+                "prepare": merge or is_manifest(fmt),
             }
         )
-    audio = [
-        f
-        for f in formats
-        if f.get("vcodec") == "none"
-        and f.get("acodec") != "none"
-        and (f.get("ext") or "").lower() in AUDIO_EXT
-        and usable(f)
-    ]
     if audio:
-        fmt = max(audio, key=lambda f: (f.get("abr") or 0))
+        fmt = best_audio
         ext = (fmt.get("ext") or "m4a").lower()
         entry = {
             "url": fmt.get("url") or "",
@@ -877,9 +895,26 @@ def ffmpeg_remux(entry, path):
             )
         except Exception:
             continue
-        if os.path.exists(path) and os.path.getsize(path) > 0:
+        if usable_file(path):
             return True
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
     return False
+
+
+MIN_MEDIA_BYTES = 1024
+
+
+def usable_file(path):
+    """A failed fetch can still leave a few bytes behind; those must never be
+    cached or served, or the task sits at zero percent forever."""
+    try:
+        return os.path.getsize(path) >= MIN_MEDIA_BYTES
+    except OSError:
+        return False
 
 
 def local_file(entry):
@@ -889,10 +924,16 @@ def local_file(entry):
     path = os.path.join(CACHE_DIR, f"{key}.{(entry.get('ext') or 'mp4')}")
     lock = LOCKS.setdefault(key, threading.Lock())
     with lock:
-        if os.path.exists(path) and os.path.getsize(path) > 0:
-            return path
+        if os.path.exists(path):
+            if usable_file(path):
+                return path
+            os.remove(path)
         prune()
-        if entry.get("manifest") or "m3u8" in (entry.get("protocol") or ""):
+        if not entry.get("merge") and (
+            entry.get("manifest") or "m3u8" in (entry.get("protocol") or "")
+        ):
+            # Remuxing a manifest keeps only the streams it carries; a merged pick
+            # must go through yt-dlp so the audio track is joined in.
             if ffmpeg_remux(entry, path):
                 return path
         opts = {
@@ -912,14 +953,18 @@ def local_file(entry):
             opts["merge_output_format"] = "mp4"
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([entry["page"]])
-        if not os.path.exists(path):
+        if not usable_file(path):
             prefix = os.path.basename(path).rsplit(".", 1)[0]
             found = [
                 os.path.join(CACHE_DIR, n)
                 for n in os.listdir(CACHE_DIR)
                 if n.startswith(prefix + ".")
+                and not n.endswith((".part", ".ytdl", ".temp"))
+                and usable_file(os.path.join(CACHE_DIR, n))
             ]
             if not found:
+                if os.path.exists(path):
+                    os.remove(path)
                 raise ValueError("download failed")
             os.replace(found[0], path)
         return path
@@ -1118,6 +1163,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             raise ValueError("manifest")
         status = up.status
         length = up.headers.get("Content-Length")
+        if not rng and length and int(length) < MIN_MEDIA_BYTES:
+            up.close()
+            raise ValueError("empty upstream")
         if rng and status == 200:
             # The upstream ignored the range. Claiming 206 here would hand the
             # client a partial answer with a full body, which corrupts resumes.
