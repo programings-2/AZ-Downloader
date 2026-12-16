@@ -287,3 +287,25 @@ header is omitted instead of claiming zero.
 If a user reports a broken download, ask for the link and the exact Arabic message on
 page 27 — the codes (`youtube`, `login`, `geo`, `drm`, `live`, `unsupported`, `network`)
 identify the cause immediately.
+
+### Public-player fallback (2026-12-16)
+
+Sites that answer "login required" to the plain watch URL often still serve the same video
+through their public player or embed page. `public_variant()` rewrites the URL and the normal
+extractor runs again:
+
+- `vimeo.com/<id>` → `player.vimeo.com/video/<id>` (verified: 720/540/360/270 resolve, title
+  and thumb come through). Before this, Vimeo returned 422 `login`.
+- `instagram.com/{p,reel,tv}/<code>` → `instagram.com/p/<code>/embed/captioned/`, then
+  `sniff_page` picks `video_url` out of the embed JSON. Works only where the network is not
+  blocked; from datacenter IPs Instagram answers with an empty body.
+
+`pick_formats` now drops formats flagged `has_drm`; Vimeo's HLS for staff picks is AES
+encrypted, so those videos correctly end as `drm` instead of a broken download.
+
+`YT_PROXY` used to reach yt-dlp only. All outbound requests (`fetch_page`, `probe_direct`,
+`entry_size`, `upstream`) now go through `opener()`, so one proxy setting covers the whole
+resolver — that is the only way to reach Reddit/Instagram/Snapchat from a datacenter IP.
+
+Verified end to end locally with ffmpeg present: YouTube 240p download = 5,693,553 bytes,
+valid MP4 with both a video and an audio stream; TikTok 2,953,029 bytes; Vimeo resolves.

@@ -249,7 +249,7 @@ def pick_formats(info, name, page):
     formats = info.get("formats") or []
     usable = lambda f: bool(
         f.get("url") or f.get("manifest_url") or f.get("fragments")
-    )
+    ) and not f.get("has_drm")
     is_video = lambda f: (f.get("vcodec") != "none") and (
         (f.get("ext") or "").lower() in VIDEO_EXT
     )
@@ -449,7 +449,7 @@ def probe_direct(url):
         headers={"User-Agent": UA, "Accept": "*/*", "Range": "bytes=0-2047"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with opener().open(req, timeout=15) as resp:
             ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             head = resp.read(2048)
             total = 0
@@ -570,7 +570,7 @@ def fetch_page(url):
             "Accept-Language": "en-US,en;q=0.9",
         },
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with opener().open(req, timeout=20) as resp:
         ctype = (resp.headers.get("Content-Type") or "").lower()
         if "html" not in ctype and "xml" not in ctype:
             return ""
@@ -655,6 +655,31 @@ def sniff_page(url, depth=0):
     return items
 
 
+EMBED_PAGES = (
+    # Public pages that still expose media without an account.
+    (
+        re.compile(
+            r"^https?://(?:www\.)?vimeo\.com/(?:channels/[^/]+/|groups/[^/]+/videos/)?(\d+)"
+        ),
+        "https://player.vimeo.com/video/{0}",
+    ),
+    (
+        re.compile(
+            r"^https?://(?:www\.)?instagram\.com/(?:[^/]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)"
+        ),
+        "https://www.instagram.com/p/{0}/embed/captioned/",
+    ),
+)
+
+
+def public_variant(url):
+    for pattern, template in EMBED_PAGES:
+        match = pattern.match(url)
+        if match:
+            return template.format(*match.groups())
+    return ""
+
+
 def resolve(raw):
     now = time.time()
     cached = RESOLVED.get(raw)
@@ -672,6 +697,17 @@ def resolve(raw):
                 code = classify_error(exc)
             if items:
                 break
+    if not items:
+        # Some sites hand media to anonymous visitors only through their public
+        # player or embed page, which yt-dlp handles once pointed at it.
+        variant = public_variant(raw)
+        if variant:
+            try:
+                items = items_from_info(extract_guarded(variant, False), variant)
+            except Exception as exc:
+                code = classify_error(exc)
+            if not items:
+                items = sniff_page(variant)
     if not items:
         items = sniff_page(raw)
     if not items:
@@ -774,12 +810,26 @@ def local_file(entry):
         return path
 
 
+_OPENER = None
+
+
+def opener():
+    """One opener for every outbound request so YT_PROXY also covers the page
+    sniffing and direct probing that yt-dlp never sees."""
+    global _OPENER
+    if _OPENER is None:
+        proxy = os.environ.get("YT_PROXY", "").strip()
+        handlers = [urllib.request.ProxyHandler({"http": proxy, "https": proxy})] if proxy else []
+        _OPENER = urllib.request.build_opener(*handlers)
+    return _OPENER
+
+
 def upstream(url, extra=None):
     headers = {"User-Agent": UA, "Accept": "*/*"}
     if extra:
         headers.update(extra)
     req = urllib.request.Request(url, headers=headers)
-    return urllib.request.urlopen(req, timeout=30)
+    return opener().open(req, timeout=30)
 
 
 def entry_size(entry):
@@ -795,7 +845,7 @@ def entry_size(entry):
     headers["Range"] = "bytes=0-0"
     try:
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with opener().open(req, timeout=10) as resp:
             crange = resp.headers.get("Content-Range") or ""
             total = int(crange.rsplit("/", 1)[1]) if "/" in crange else 0
             if not total:
