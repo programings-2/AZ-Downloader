@@ -270,3 +270,20 @@ Saving WhatsApp statuses was removed at the user's request — code, UI and perm
 access: `git push` returns 403 and `POST /git/blobs` returns "Resource not accessible by
 integration". The classic PAT that used to sit in the remote URL no longer works. Build and
 commit locally; the user must push or supply a token with `repo`/contents-write.
+
+### Download triage (2026-12-12)
+
+`/api/resolve` + `/api/stream` were verified healthy from the sandbox: YouTube, Shorts,
+TikTok, Facebook and X resolve and stream without cookies (real MP4 bytes, Range works).
+Instagram, Reddit, Vimeo and Snapchat now answer "login required" from plain yt-dlp too, so
+that is platform policy, not a resolver bug — no library bypasses it without cookies.
+
+Real defect found and fixed: `HEAD /api/stream` reported `Content-Length: 0` whenever the
+format carried no filesize (every YouTube DASH video, and most TikTok formats). A client
+that trusts HEAD sees an empty file. `entry_size()` now asks the upstream for the total via
+`Range: bytes=0-0` and caches it on the entry; when the length truly cannot be known the
+header is omitted instead of claiming zero.
+
+If a user reports a broken download, ask for the link and the exact Arabic message on
+page 27 — the codes (`youtube`, `login`, `geo`, `drm`, `live`, `unsupported`, `network`)
+identify the cause immediately.

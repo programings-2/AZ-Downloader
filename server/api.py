@@ -782,6 +782,31 @@ def upstream(url, extra=None):
     return urllib.request.urlopen(req, timeout=30)
 
 
+def entry_size(entry):
+    """Real byte length. YouTube DASH formats ship no filesize, so ask upstream once."""
+    size = int(entry.get("size") or 0)
+    if size:
+        return size
+    url = entry.get("url") or ""
+    if not url or entry.get("merge") or "m3u8" in (entry.get("protocol") or ""):
+        return 0
+    headers = {"User-Agent": UA, "Accept": "*/*"}
+    headers.update(entry.get("headers") or {})
+    headers["Range"] = "bytes=0-0"
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            crange = resp.headers.get("Content-Range") or ""
+            total = int(crange.rsplit("/", 1)[1]) if "/" in crange else 0
+            if not total:
+                total = int(resp.headers.get("Content-Length") or 0)
+    except Exception:
+        return 0
+    if total > 0:
+        entry["size"] = total
+    return total
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -890,9 +915,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         )
         rng = self.headers.get("Range")
         if head:
+            size = entry_size(entry)
             self.send_response(200)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(entry.get("size") or 0))
+            if size:
+                self.send_header("Content-Length", str(size))
+            else:
+                # An unknown length must not be reported as 0: clients treat that
+                # as an empty file and never start the transfer.
+                self.send_header("Connection", "close")
+                self.close_connection = True
             self.send_header("Accept-Ranges", "bytes")
             self.cors()
             self.end_headers()
