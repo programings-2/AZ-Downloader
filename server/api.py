@@ -680,6 +680,114 @@ def public_variant(url):
     return ""
 
 
+IG_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+IG_APP_ID = "936619743392459"
+IG_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+IG_PATH = re.compile(
+    r"^https?://(?:www\.)?(?:instagram\.com|instagr\.am)/(?:[^/]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)"
+)
+
+
+def ig_media_id(code):
+    value = 0
+    for char in code:
+        if char not in IG_ALPHABET:
+            return 0
+        value = value * 64 + IG_ALPHABET.index(char)
+    return value
+
+
+def instagram_media(code):
+    """The media endpoint still answers without an account on ordinary networks.
+    Datacenter IPs get require_login, which surfaces as the login verdict."""
+    media_id = ig_media_id(code)
+    if not media_id:
+        return None
+    headers = {
+        "User-Agent": IG_UA,
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "x-ig-app-id": IG_APP_ID,
+        "x-ig-www-claim": "0",
+        "x-requested-with": "XMLHttpRequest",
+        "Referer": "https://www.instagram.com/",
+    }
+    for host in ("i.instagram.com", "www.instagram.com"):
+        req = urllib.request.Request(
+            f"https://{host}/api/v1/media/{media_id}/info/", headers=headers
+        )
+        try:
+            with opener().open(req, timeout=15) as resp:
+                doc = json.loads(resp.read().decode("utf-8", "ignore"))
+        except Exception:
+            continue
+        found = doc.get("items") or []
+        if found:
+            return found[0]
+    return None
+
+
+def instagram_item(media, page):
+    caption = media.get("caption") or {}
+    title = (caption.get("text") or "Instagram").strip().splitlines()[0][:160] or "Instagram"
+    art = None
+    candidates = (media.get("image_versions2") or {}).get("candidates") or []
+    if candidates:
+        art = signed(
+            "/api/img", {"url": candidates[0]["url"], "headers": {"Referer": page}}, "thumb.jpg"
+        )
+    options = []
+    for node in [media] + list(media.get("carousel_media") or []):
+        for version in node.get("video_versions") or []:
+            entry = {
+                "url": version.get("url") or "",
+                "headers": {"Referer": page},
+                "protocol": "https",
+                "merge": False,
+                "ext": "mp4",
+                "size": int(version.get("size") or 0),
+            }
+            if not entry["url"]:
+                continue
+            options.append(
+                {
+                    "url": signed("/api/stream", entry, "az-media.mp4"),
+                    "ext": "mp4",
+                    "height": int(version.get("height") or 0),
+                    "kind": "video",
+                    "size": entry["size"],
+                    "clean": True,
+                }
+            )
+        for image in (node.get("image_versions2") or {}).get("candidates") or []:
+            entry = {
+                "url": image.get("url") or "",
+                "headers": {"Referer": page},
+                "ext": "jpg",
+                "size": int(image.get("size") or 0),
+            }
+            if not entry["url"]:
+                continue
+            options.append(
+                {
+                    "url": signed("/api/stream", entry, "az-media.jpg"),
+                    "ext": "jpg",
+                    "height": int(image.get("height") or 0),
+                    "kind": "image",
+                    "size": entry["size"],
+                    "clean": True,
+                }
+            )
+    options.sort(key=lambda o: (o["kind"] != "video", -(o["height"] or 0)))
+    return {
+        "title": title,
+        "source": "Instagram",
+        "art": art,
+        "duration": int(media.get("video_duration") or 0),
+        "options": options[:6],
+    }
+
+
 def resolve(raw):
     now = time.time()
     cached = RESOLVED.get(raw)
@@ -697,6 +805,13 @@ def resolve(raw):
                 code = classify_error(exc)
             if items:
                 break
+    ig_code = IG_PATH.match(raw)
+    if not items and ig_code:
+        media = instagram_media(ig_code.group(1))
+        if media:
+            candidate = instagram_item(media, raw)
+            if candidate["options"]:
+                items = [candidate]
     if not items:
         # Some sites hand media to anonymous visitors only through their public
         # player or embed page, which yt-dlp handles once pointed at it.

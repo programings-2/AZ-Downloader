@@ -275,8 +275,9 @@ commit locally; the user must push or supply a token with `repo`/contents-write.
 
 `/api/resolve` + `/api/stream` were verified healthy from the sandbox: YouTube, Shorts,
 TikTok, Facebook and X resolve and stream without cookies (real MP4 bytes, Range works).
-Instagram, Reddit, Vimeo and Snapchat now answer "login required" from plain yt-dlp too, so
-that is platform policy, not a resolver bug — no library bypasses it without cookies.
+Instagram, Facebook and TikTok were re-tested with real links and all download without
+cookies (see the verification table below). An earlier note here claimed Instagram needed
+login: that came from testing a dead shortcode, not from a real restriction.
 
 Real defect found and fixed: `HEAD /api/stream` reported `Content-Length: 0` whenever the
 format carried no filesize (every YouTube DASH video, and most TikTok formats). A client
@@ -309,3 +310,21 @@ resolver — that is the only way to reach Reddit/Instagram/Snapchat from a data
 
 Verified end to end locally with ffmpeg present: YouTube 240p download = 5,693,553 bytes,
 valid MP4 with both a video and an audio stream; TikTok 2,953,029 bytes; Vimeo resolves.
+
+### Verified download matrix (2026-12-16, no cookies)
+
+| Source | Resolve | Bytes | Video | Audio |
+|---|---|---|---|---|
+| Instagram reel `DelvqtyyXy9` | 1s | 10,826,664 | yes | yes |
+| Instagram reel `Dft9iuNq8VQ` | 1s | 10,354,480 | yes | yes |
+| Facebook `watch/?v=10153231379946729` | 1s | 5,388,007 | yes | yes |
+| TikTok `@scout2015/6718335390845095173` | 2s | 2,953,029 | yes | yes |
+| YouTube 240p (DASH merge) | 3s | 5,693,553 | yes | yes |
+| Vimeo `76979871` | 2s | resolves 720/540/360/270 | — | — |
+
+Every file was decoded with ffmpeg to confirm both streams exist. Reddit (403 on all
+anonymous routes) and Snapchat remain blocked from datacenter IPs; the fix there is a
+proxy, which `YT_PROXY` now applies to every outbound request.
+
+The Instagram API fallback (`instagram_media`) only runs after yt-dlp fails, so it costs
+nothing on the happy path and rescues networks where IG answers `require_login` to yt-dlp.
