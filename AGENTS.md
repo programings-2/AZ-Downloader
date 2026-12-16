@@ -354,8 +354,9 @@ Version 0.9.9 (versionCode 21). Built with `/workspace/flutter-sdk/flutter` and
 `/workspace/tools/android-sdk`, signed by `android/az-release.jks`.
 
 ## 0.9.10
-- Merged picks no longer go through ffmpeg_remux: remuxing a manifest kept only the
-  video track, which is where the silent videos came from.
+- Manifests and merged picks are built by yt-dlp; ffmpeg_remux is only a fallback.
+  Remuxing a DASH manifest kept only the video track, which is where the silent
+  videos came from.
 - Progressive and silent variants are both offered, and the muxed one wins a height
   tie, so a download never loses its audio.
 - HLS/DASH variants are deprioritised when the site exposes a plain https stream, and

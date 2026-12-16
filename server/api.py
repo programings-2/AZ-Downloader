@@ -929,13 +929,6 @@ def local_file(entry):
                 return path
             os.remove(path)
         prune()
-        if not entry.get("merge") and (
-            entry.get("manifest") or "m3u8" in (entry.get("protocol") or "")
-        ):
-            # Remuxing a manifest keeps only the streams it carries; a merged pick
-            # must go through yt-dlp so the audio track is joined in.
-            if ffmpeg_remux(entry, path):
-                return path
         opts = {
             "quiet": True,
             "no_warnings": True,
@@ -949,10 +942,19 @@ def local_file(entry):
         selector = entry.get("format_selector") or entry.get("format_id")
         if selector:
             opts["format"] = selector
-        if entry.get("merge"):
-            opts["merge_output_format"] = "mp4"
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([entry["page"]])
+        opts["merge_output_format"] = "mp4"
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([entry["page"]])
+        except Exception:
+            # DASH/HLS manifests often carry the audio as a separate rendition, so
+            # yt-dlp has to build the file. Remuxing the manifest directly is only a
+            # last resort and can leave the result without sound.
+            if (
+                entry.get("manifest") or "m3u8" in (entry.get("protocol") or "")
+            ) and ffmpeg_remux(entry, path):
+                return path
+            raise
         if not usable_file(path):
             prefix = os.path.basename(path).rsplit(".", 1)[0]
             found = [
