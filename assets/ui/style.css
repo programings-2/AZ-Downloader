@@ -491,6 +491,7 @@ select {
   display: block;
   height: 100%;
   background: var(--a);
+  transition: width 0.3s linear;
 }
 .section {
   display: flex;
@@ -607,7 +608,7 @@ textarea {
 .sectionbtn {
   text-align: start;
 }
-.page {
+.page.enter {
   animation: enter 0.18s ease;
 }
 @keyframes enter {
@@ -1020,4 +1021,12 @@ h2 {
   color: var(--muted);
   flex: 0 0 auto;
   align-self: center;
+}
+
+.jmeta b.num {
+  min-width: 4ch;
+}
+.jmeta [data-speed] {
+  display: inline-block;
+  min-width: 8ch;
 }

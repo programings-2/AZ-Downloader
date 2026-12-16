@@ -328,3 +328,27 @@ proxy, which `YT_PROXY` now applies to every outbound request.
 
 The Instagram API fallback (`instagram_media`) only runs after yt-dlp fails, so it costs
 nothing on the happy path and rescues networks where IG answers `require_login` to yt-dlp.
+
+### 0.9.9: progress updates no longer rebuild the screen (2026-12-16)
+
+Symptom reported: the app shook and flickered while a video downloaded.
+
+Cause: `azProgress` fell back to `changed()` whenever `paint()` could not find the bar
+element. `changed()` calls `render()`, which replaces `#app.innerHTML`, and `.page` carried
+`animation: enter` — so every progress event rebuilt the whole screen, reloaded every
+thumbnail and replayed a fade/slide animation. Visible on the library and file-detail pages,
+which show no progress bar at all.
+
+Fix:
+- a progress tick only paints the bar (`paint`), never renders; when the bar is absent it
+  schedules one refresh, throttled to 500 ms, and only on pages 10 and 11.
+- `render(keep)` restores the scroll offset and skips the entrance animation for in-place
+  refreshes; navigation still animates.
+- `.bar i` gets a 0.3 s width transition, and the percent/speed cells reserve width so the
+  row does not jiggle.
+
+`tests/logic.cjs` now asserts that a progress tick leaves `#app.innerHTML` untouched, that
+the bar reaches 42%, and that only navigation adds the `enter` class.
+
+Version 0.9.9 (versionCode 21). Built with `/workspace/flutter-sdk/flutter` and
+`/workspace/tools/android-sdk`, signed by `android/az-release.jks`.

@@ -36,7 +36,7 @@ const save = () => {
   localStorage.setItem("az-v1", JSON.stringify(state));
 };
 const t = (ar, en) => (state.lang === "ar" ? ar : en);
-const VERSION = "0.9.8";
+const VERSION = "0.9.9";
 const sections = [5, 13, 10, 25],
   navIcons = ["House", "Globe", "Download", "Ellipsis"];
 const titles = [
@@ -1457,7 +1457,8 @@ function badge() {
     "</i>"
   );
 }
-function render() {
+function render(keep) {
+  const top = keep ? window.scrollY || 0 : 0;
   const appearance = state.lang + state.light;
   if (AZ.native && lastAppearance !== appearance) {
     lastAppearance = appearance;
@@ -1490,6 +1491,7 @@ function render() {
     header +
     '<main class="page ' +
     (main ? "" : "non") +
+    (keep ? "" : " enter") +
     '">' +
     pageBody() +
     "</main>" +
@@ -1514,6 +1516,7 @@ function render() {
       : "") +
     "</div>";
   document.title = title(page) + " · AZ PRO";
+  if (top) window.scrollTo(0, top);
 }
 function dialog(label, { value, choices, html = "", confirmText } = {}) {
   return new Promise((resolve) => {
@@ -1612,13 +1615,21 @@ function createJob(m, v, held) {
   state.jobs.unshift(j);
   return j;
 }
+let refreshTimer = 0;
+function refreshSoon() {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = 0;
+    render(true);
+  }, 500);
+}
 function changed() {
   save();
   if (
     [10, 11, 14, 18].includes(page) &&
     !document.activeElement?.matches("input")
   )
-    render();
+    render(true);
 }
 function paint(j) {
   const bar = document.querySelector('[data-bar="' + j.id + '"]');
@@ -1754,7 +1765,7 @@ window.azProgress = (id, status, p, size, speed, reason, saved) => {
     saved ? finishJob(j, true) : finishJob(j, false, "storage");
   else if (["failed", "notFound", "canceled"].includes(status))
     finishJob(j, false, reason || "network");
-  else if (!paint(j)) changed();
+  else if (!paint(j) && [10, 11].includes(page)) refreshSoon();
 };
 window.azShared = (url) => {
   if (typeof url === "string" && url.trim()) {

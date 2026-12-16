@@ -11,7 +11,8 @@ const root = path.resolve(__dirname, ".."),
 const data = new Map(),
   nodes = new Map(),
   nodesFor = (s) => {
-    if (!nodes.has(s)) nodes.set(s, { innerHTML: "", textContent: "" });
+    if (!nodes.has(s))
+      nodes.set(s, { innerHTML: "", textContent: "", style: {} });
     return nodes.get(s);
   };
 let requests = 0;
@@ -225,8 +226,36 @@ run("AZ.blob=disk");
   assert.ok(settings.includes('data-a="cleanCopies"'), "settings can drop the duplicate copies");
   assert.ok(settings.includes('data-a="serverUrl"'), "settings can point at another analysis server");
   assert.ok(settings.includes("سيرفر التحليل"), "the server row is labelled");
+  run("page = 10; render();");
+  const queueScreen = nodesFor("#app").innerHTML;
+  const runningId = run("state.jobs[0].id");
+  run("state.jobs[0].status = 'running';");
+  run("render(true);");
+  const painted = nodesFor("#app").innerHTML;
+  run(`azProgress('${runningId}', 'running', 0.42, 0, 1048576)`);
+  assert.equal(
+    nodesFor("#app").innerHTML,
+    painted,
+    "a progress tick must not rebuild the screen",
+  );
+  assert.equal(run("state.jobs[0].progress"), 0.42, "progress still lands");
+  assert.ok(
+    nodesFor('[data-bar="' + runningId + '"]').style.width === "42%",
+    "the bar is painted in place",
+  );
+  run("page = 10; render();");
+  assert.ok(
+    /\benter\b/.test(nodesFor("#app").innerHTML),
+    "navigation still animates the page in",
+  );
+  run("render(true);");
+  assert.ok(
+    !/\benter\b/.test(nodesFor("#app").innerHTML),
+    "an in-place refresh must not replay the entrance animation",
+  );
+  assert.ok(queueScreen.length > 0);
   console.log(
-    "PASS 54 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, space-saving settings and no statuses entry (" +
+    "PASS 54 screen compositions, bilingual state, sample and publisher byte equality, queue release, batch filtering, direct MIME, social fixtures, clean-only and publisher-disabled checks, space-saving settings, no statuses entry and a flicker-free progress tick (" +
       requests +
       " fixture requests).",
   );
