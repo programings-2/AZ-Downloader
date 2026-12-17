@@ -1687,6 +1687,8 @@ async function transfer(j) {
         name: j.name,
         retries: state.retries,
         wifi: state.wifi,
+        direct: j.option.direct || "",
+        headers: j.option.headers || {},
       });
       return;
     }

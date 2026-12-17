@@ -267,10 +267,31 @@ class Transfers {
       await localDone(a['id'], data.lengthInBytes);
       return true;
     }
-    webUri(url);
+    final headers = <String, String>{};
+    final rawHeaders = a['headers'];
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((k, v) {
+        if (v is String && v.isNotEmpty) headers['$k'] = v;
+      });
+    }
+    var target = url;
+    if ((a['direct'] as String?)?.isNotEmpty == true) {
+      // The origin CDN is often friendlier to the phone than to the server.
+      try {
+        final probe = await client.openUrl('HEAD', webUri(a['direct'] as String));
+        headers.forEach(probe.headers.set);
+        final res = await probe.close().timeout(const Duration(seconds: 12));
+        await res.drain<void>();
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          target = a['direct'] as String;
+        }
+      } catch (_) {}
+    }
+    webUri(target);
     final task = DownloadTask(
       taskId: a['id'],
-      url: url,
+      url: target,
+      headers: target == url ? null : headers,
       filename: dst.uri.pathSegments.last,
       directory: 'AZ',
       baseDirectory: BaseDirectory.applicationDocuments,

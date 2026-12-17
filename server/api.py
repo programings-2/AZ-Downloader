@@ -348,6 +348,10 @@ def pick_formats(info, name, page):
                 "size": entry["size"],
                 "clean": is_clean(fmt),
                 "prepare": merge or is_manifest(fmt),
+                "direct": entry["url"]
+                if entry["url"] and not merge and not is_manifest(fmt)
+                else "",
+                "headers": entry.get("headers") or {},
             }
         )
     if audio:
@@ -372,6 +376,8 @@ def pick_formats(info, name, page):
                 "kind": "audio",
                 "size": entry["size"],
                 "clean": True,
+                "direct": entry["url"] if entry["url"] else "",
+                "headers": entry.get("headers") or {},
             }
         )
     return options
@@ -533,6 +539,8 @@ def direct_item(url, meta):
                 "kind": meta["kind"],
                 "size": entry["size"],
                 "clean": True,
+                "direct": "" if entry["merge"] else entry["url"],
+                "headers": entry["headers"],
             }
         ],
     }
@@ -781,6 +789,8 @@ def instagram_item(media, page):
                     "kind": "video",
                     "size": entry["size"],
                     "clean": True,
+                    "direct": entry["url"],
+                    "headers": entry["headers"],
                 }
             )
         for image in (node.get("image_versions2") or {}).get("candidates") or []:
