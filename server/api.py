@@ -337,7 +337,7 @@ def pick_formats(info, name, page):
             "protocol": fmt.get("protocol") or "",
             "ext": "mp4" if merge else ext,
             "size": size,
-            "expect_audio": bool(audio) or merge or is_manifest(fmt),
+            "expect_audio": bool(audio),
         }
         options.append(
             {
@@ -818,7 +818,14 @@ def resolve(raw):
     if cached and now - cached[0] < TTL:
         return cached[1]
     items, code = [], "unsupported"
-    meta = probe_direct(raw)
+    ig_code = IG_PATH.match(raw)
+    if ig_code:
+        media = instagram_media(ig_code.group(1))
+        if media:
+            candidate = instagram_item(media, raw)
+            if candidate["options"]:
+                items = [candidate]
+    meta = probe_direct(raw) if not items else None
     if meta:
         items = [direct_item(raw, meta)]
     if not items:
@@ -829,7 +836,6 @@ def resolve(raw):
                 code = classify_error(exc)
             if items:
                 break
-    ig_code = IG_PATH.match(raw)
     if not items and ig_code:
         media = instagram_media(ig_code.group(1))
         if media:
@@ -1013,9 +1019,6 @@ def local_file(entry):
             os.remove(path)
             opts["format"] = "bestvideo+bestaudio/best"
             ok = fetch()
-            if ok and not has_audio(path):
-                os.remove(path)
-                ok = False
         if not ok:
             raise ValueError("download failed")
         return path
