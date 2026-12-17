@@ -1243,24 +1243,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         protocol = entry.get("protocol") or ""
         manifest = "m3u8" in protocol or "dash" in protocol
+        remote = None
         if entry.get("url") and not entry.get("merge") and not manifest:
             try:
                 return self.stream_remote(entry, rng, ctype)
-            except Exception:
-                pass
+            except Exception as exc:
+                remote = exc
         try:
             path = local_file(entry)
         except Exception as exc:
-            return self.send_json(
-                502, {"error": "network", "detail": str(exc)[:200]}
-            )
+            detail = str(exc)[:160]
+            if remote is not None:
+                detail = f"{detail} | upstream: {str(remote)[:80]}"
+            return self.send_json(502, {"error": "network", "detail": detail})
         self.stream_local(path, rng, ctype)
 
     def stream_remote(self, entry, rng, ctype):
         extra = dict(entry.get("headers") or {})
         if rng:
             extra["Range"] = rng
-        up = upstream(entry["url"], extra)
+        try:
+            up = upstream(entry["url"], extra)
+        except urllib.error.HTTPError as exc:
+            raise ValueError(f"upstream {exc.code}")
         head_bytes = up.read(65536)
         if not head_bytes or head_bytes.startswith(b"#EXTM3U"):
             up.close()
