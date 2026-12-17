@@ -78,3 +78,86 @@ class InstagramAccount {
     }
   }
 }
+
+/// Reads a public post from the phone, where Instagram still answers without an
+/// account. The server's datacenter address is refused with require_login, which is
+/// why its options carry no audio track.
+class InstagramWeb {
+  static const _alphabet =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  static const _agent =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+
+  /// Instagram encodes a post's numeric id in its shortcode, base 64 with its own
+  /// alphabet.
+  static BigInt mediaId(String code) {
+    var id = BigInt.zero;
+    for (final unit in code.codeUnits) {
+      final index = _alphabet.indexOf(String.fromCharCode(unit));
+      if (index < 0) throw StateError('invalid');
+      id = id * BigInt.from(64) + BigInt.from(index);
+    }
+    return id;
+  }
+
+  Future<Map<String, dynamic>> resolve(String raw) async {
+    final post = Uri.parse(raw);
+    final code = post.pathSegments
+        .skipWhile((s) => s.isEmpty)
+        .firstWhere((s) => !{'p', 'reel', 'reels', 'tv'}.contains(s),
+            orElse: () => '');
+    if (code.isEmpty) throw StateError('invalid');
+    final id = mediaId(code);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client
+          .getUrl(Uri.https('i.instagram.com', '/api/v1/media/$id/info/'));
+      req.headers.set(HttpHeaders.userAgentHeader, _agent);
+      req.headers.set('x-ig-app-id', '936619743392459');
+      req.headers.set('x-ig-www-claim', '0');
+      req.headers.set('x-requested-with', 'XMLHttpRequest');
+      req.headers.set(HttpHeaders.acceptHeader, '*/*');
+      req.headers.set(HttpHeaders.refererHeader, 'https://www.instagram.com/');
+      final res = await req.close().timeout(const Duration(seconds: 25));
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode != 200) {
+        throw StateError(res.statusCode == 404 ? 'unsupported' : 'network');
+      }
+      final doc = jsonDecode(body) as Map<String, dynamic>;
+      final items = (doc['items'] as List?) ?? const [];
+      if (items.isEmpty) throw StateError('unsupported');
+      final media = items.first as Map<String, dynamic>;
+      final options = <Map<String, dynamic>>[];
+      final nodes = [media, ...((media['carousel_media'] as List?) ?? const [])];
+      for (final node in nodes.cast<Map<String, dynamic>>()) {
+        for (final version in (node['video_versions'] as List?) ?? const []) {
+          final v = version as Map<String, dynamic>;
+          final link = v['url'] as String? ?? '';
+          if (link.isEmpty) continue;
+          options.add({
+            'url': link,
+            'direct': link,
+            'headers': {'Referer': 'https://www.instagram.com/'},
+            'ext': 'mp4',
+            'kind': 'video',
+            'height': (v['height'] as num?)?.toInt() ?? 0,
+            'size': 0,
+            'clean': true,
+          });
+        }
+      }
+      if (options.isEmpty) throw StateError('unsupported');
+      options.sort((a, b) => (b['height'] as int) - (a['height'] as int));
+      final caption = (media['caption'] as Map?)?['text'] as String? ?? '';
+      return {
+        'title': caption.trim().split('\n').first.isEmpty
+            ? 'Instagram'
+            : caption.trim().split('\n').first,
+        'options': options,
+      };
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

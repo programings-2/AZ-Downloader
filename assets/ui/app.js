@@ -1568,6 +1568,18 @@ async function analyze(raw) {
   let found;
   try {
     found = await AZ.resolve(input);
+    if (AZ.native && /instagram\.com\//.test(input)) {
+      try {
+        const local = await AZ.host("instagram", { url: input });
+        if (local && local.options && local.options.length) {
+          const head = found[0] || { title: local.title, options: [] };
+          found = [
+            { ...head, options: [...local.options, ...(head.options || [])] },
+            ...found.slice(1),
+          ];
+        }
+      } catch (e) {}
+    }
     if (state.clean)
       found = found
         .map((x) => ({

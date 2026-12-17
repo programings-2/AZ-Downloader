@@ -395,6 +395,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             sharePositionOrigin: const Rect.fromLTWH(16, 16, 2, 2),
           );
           break;
+        case 'instagram':
+          result = await InstagramWeb().resolve(a['url'] as String);
         case 'shareApp':
           await Share.share(
             'AZ Downloader PRO',
