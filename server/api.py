@@ -131,11 +131,6 @@ def base_opts():
     proxy = os.environ.get("YT_PROXY", "").strip()
     if proxy:
         opts["proxy"] = proxy
-    try:
-        import curl_cffi  # noqa: F401
-        opts["impersonate"] = "chrome"
-    except Exception:
-        pass
     return opts
 
 
