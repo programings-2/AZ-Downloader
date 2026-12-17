@@ -1,0 +1,8 @@
+services:
+  az-server:
+    build: ../..
+    ports:
+      - "12000:12000"
+    environment:
+      PORT: "12000"
+    restart: unless-stopped
