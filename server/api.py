@@ -541,6 +541,11 @@ def direct_item(url, meta):
     }
 
 
+def is_youtube(raw):
+    host = urllib.parse.urlparse(raw).hostname or ""
+    return host.endswith("youtube.com") or host == "youtu.be"
+
+
 def extract(raw, generic=False):
     opts = {
         "quiet": True,
@@ -555,6 +560,19 @@ def extract(raw, generic=False):
     if generic:
         opts["force_generic_extractor"] = True
     opts.update(base_opts())
+    if is_youtube(raw):
+        # YouTube rejects some clients per request while accepting others, so each
+        # client is tried on its own instead of handing yt-dlp the whole list.
+        failure = None
+        for client in YOUTUBE_CLIENTS:
+            opts["extractor_args"] = {"youtube": {"player_client": [client]}}
+            try:
+                with EXTRACT_SLOTS:
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        return ydl.extract_info(raw, download=False)
+            except Exception as exc:
+                failure = exc
+        raise failure if failure else ResolveError("youtube")
     with EXTRACT_SLOTS:
         with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(raw, download=False)
@@ -1151,6 +1169,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 "js": runtimes,
                 "cookies": cookie_lines(cookie_file()),
             })
+        if parsed.path == "/api/clients":
+            target = (query.get("url") or [""])[0].strip()
+            if not is_youtube(target):
+                return self.send_json(400, {"error": "unsupported"})
+            report = {}
+            for client in YOUTUBE_CLIENTS:
+                opts = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "skip_download": True,
+                    "socket_timeout": 8,
+                    "retries": 0,
+                    "nocheckcertificate": True,
+                    "cachedir": False,
+                }
+                opts.update(base_opts())
+                opts["extractor_args"] = {"youtube": {"player_client": [client]}}
+                try:
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        info = ydl.extract_info(target, download=False)
+                    report[client] = f"{len(info.get('formats') or [])} formats"
+                except Exception as exc:
+                    report[client] = str(exc)[:70]
+            return self.send_json(200, report)
         if parsed.path == "/api/resolve":
             raw = (query.get("url") or [""])[0].strip()
             if not re.match(r"^https?://", raw):
